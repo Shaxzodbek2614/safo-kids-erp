@@ -1,0 +1,379 @@
+"use server";
+
+// Every write goes through here. The UI hides what a role cannot do, but these
+// checks are the real rules (docs/TZ.md sections 3, 5 and 13).
+import { randomBytes } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { redirect } from "next/navigation";
+import { db, schema as s } from "@/db";
+import { canEditPayments, canMarkStaff, canSeeExternalFlow, canSeeInternalFlow, canSetSalaryRates, paymentCashTypes } from "@/lib/data/permissions";
+import { LEAD_STATUSES, type ActionResult, type FileRef, type LeadStatus, type Role, type TelegramReport } from "@/lib/data/types";
+import { allowedBranches, allowedGroupIds, seesAll } from "@/lib/server/load";
+import { login, logout, requireUser, type SessionUser } from "@/lib/server/session";
+import { todayIso } from "@/lib/today";
+
+class Denied extends Error {}
+const deny = (msg = "Bu amal uchun ruxsat yoʻq"): never => {
+  throw new Denied(msg);
+};
+const newId = () => randomBytes(6).toString("hex");
+const period = (date: string) => ({ year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) });
+const money = (n: unknown) => {
+  const v = Math.round(Number(n));
+  if (!Number.isFinite(v) || v <= 0 || v > 100_000_000_000) deny("Summa notoʻgʻri");
+  return v;
+};
+const clean = (v: string | null | undefined) => v?.trim() || null;
+
+async function act<T = undefined>(fn: (u: SessionUser) => Promise<T>): Promise<ActionResult<T>> {
+  const user = await requireUser();
+  try {
+    return { ok: true, value: await fn(user) };
+  } catch (e) {
+    if (e instanceof Denied) return { ok: false, error: e.message };
+    console.error(e);
+    return { ok: false, error: "Saqlab boʻlmadi, qayta urining" };
+  }
+}
+
+async function log(table: string, rowId: string, action: string, before: unknown, after: unknown, u: SessionUser) {
+  await db.insert(s.auditLog).values({ tableName: table, rowId, action, before: before ?? null, after: after ?? null, userId: u.id });
+}
+
+async function inScope(u: SessionUser, branchId: string) {
+  if (!(await allowedBranches(u)).includes(branchId)) deny();
+}
+
+const isOffice = (r: Role) => ["Admin", "Bosh menejer", "Filial menejeri", "Administrator+Hisobchi", "Administrator", "Hisobchi"].includes(r);
+const isCashDesk = (r: Role) => ["Admin", "Bosh menejer", "Administrator+Hisobchi", "Hisobchi"].includes(r);
+const daysSince = (ts: string) => (Date.now() - Date.parse(`${ts.slice(0, 10)}T00:00:00Z`)) / 86_400_000;
+
+// ── Auth ─────────────────────────────────────────────────────────────────
+export async function signIn(_: string | null, form: FormData) {
+  const error = await login(String(form.get("login") ?? ""), String(form.get("password") ?? ""));
+  if (error) return error;
+  redirect("/");
+}
+
+export async function signOut() {
+  await logout();
+  redirect("/login");
+}
+
+// ── Payments ─────────────────────────────────────────────────────────────
+export async function addPayment(p: { contractId: string; amount: number; cashType: string; accountId: string; discountTypeId: string | null; discount: number; comment: string | null }) {
+  return act(async (u) => {
+    if (!paymentCashTypes(u.role).includes(p.cashType as never)) deny("Bu pul shaklini kiritish huquqi sizda yoʻq");
+    const [c] = await db.select().from(s.contracts).where(eq(s.contracts.id, p.contractId));
+    if (!c) deny("Shartnoma topilmadi");
+    await inScope(u, c.branchId);
+    const [acc] = await db.select().from(s.accounts).where(eq(s.accounts.id, p.accountId));
+    if (!acc || acc.cashType !== p.cashType) deny("Hisob notoʻgʻri");
+    if (!seesAll(u) && !acc.responsibles.includes(u.id)) deny("Bu hisobga masʼul emassiz");
+    let discount = 0;
+    if (p.discountTypeId) {
+      const [t] = await db.select().from(s.discountTypes).where(eq(s.discountTypes.id, p.discountTypeId));
+      discount = Math.round(Number(p.discount) || 0);
+      if (!t || discount < 0 || discount > t.maxAmount) deny("Chegirma ruxsat etilgan miqdordan oshdi");
+    }
+    const date = todayIso();
+    const [g] = c.groupId ? await db.select().from(s.groups).where(eq(s.groups.id, c.groupId)) : [];
+    const row = {
+      id: newId(),
+      branchId: c.branchId,
+      contractId: c.id,
+      date,
+      ...period(date),
+      amount: money(p.amount),
+      cashType: p.cashType,
+      accountId: acc.id,
+      accountantId: u.id,
+      teacherId: g?.teacherId ?? null,
+      groupId: c.groupId,
+      discountTypeId: p.discountTypeId,
+      discount,
+      discountStatus: discount ? "Tasdiqlashga" : null,
+      nonCashStatus: p.cashType === "Cash" ? null : "Tasdiqlashga",
+      comment: clean(p.comment),
+      createdBy: u.id,
+    };
+    await db.insert(s.payments).values(row);
+    await log("payments", row.id, "insert", null, row, u);
+  });
+}
+
+export async function updatePayment(id: string, patch: { amount: number; date: string; cashType: string; accountId: string; comment: string | null }) {
+  return act(async (u) => {
+    if (!canEditPayments(u.role)) deny();
+    const [before] = await db.select().from(s.payments).where(eq(s.payments.id, id));
+    if (!before) deny("Toʻlov topilmadi");
+    if (patch.date > todayIso()) deny("Kelajak sana kiritib boʻlmaydi");
+    const [acc] = await db.select().from(s.accounts).where(eq(s.accounts.id, patch.accountId));
+    if (!acc || acc.cashType !== patch.cashType) deny("Hisob notoʻgʻri");
+    const after = { amount: money(patch.amount), date: patch.date, ...period(patch.date), cashType: patch.cashType, accountId: acc.id, comment: clean(patch.comment), updatedAt: sql`now()` as never, updatedBy: u.id };
+    await db.update(s.payments).set(after).where(eq(s.payments.id, id));
+    await log("payments", id, "update", before, patch, u);
+  });
+}
+
+export async function deletePayment(id: string) {
+  return act(async (u) => {
+    if (!canEditPayments(u.role)) deny();
+    const [before] = await db.select().from(s.payments).where(eq(s.payments.id, id));
+    if (!before) deny("Toʻlov topilmadi");
+    await db.delete(s.payments).where(eq(s.payments.id, id));
+    await log("payments", id, "delete", before, null, u);
+  });
+}
+
+export async function confirmPayment(id: string, what: "discount" | "noncash") {
+  return act(async (u) => {
+    const [p] = await db.select().from(s.payments).where(eq(s.payments.id, id));
+    if (!p) deny("Toʻlov topilmadi");
+    await inScope(u, p.branchId);
+    const age = daysSince(p.createdAt);
+    const allowed =
+      u.role === "Admin" || (u.role === "Bosh menejer" && age <= 30) || (what === "discount" && u.role === "Filial menejeri" && age <= 7);
+    if (!allowed) deny("Tasdiqlash muddati oʻtgan yoki ruxsat yoʻq");
+    await db.update(s.payments).set(what === "discount" ? { discountStatus: "Tasdiqlandi", discountConfirmedBy: u.fullName } : { nonCashStatus: "Tasdiqlandi", nonCashConfirmedBy: u.fullName }).where(eq(s.payments.id, id));
+    await log("payments", id, `confirm-${what}`, null, null, u);
+  });
+}
+
+export async function confirmChargeDiscount(id: string) {
+  return act(async (u) => {
+    if (u.role !== "Admin" && u.role !== "Bosh menejer") deny();
+    await db.update(s.charges).set({ discountStatus: "Tasdiqlandi", updatedBy: u.id }).where(eq(s.charges.id, id));
+    await log("charges", id, "confirm-discount", null, null, u);
+  });
+}
+
+// ── Transfers, expenses, external cash flow ──────────────────────────────
+export async function addTransfer(t: { fromAccountId: string; toAccountId: string; amount: number; comment: string | null }) {
+  return act(async (u) => {
+    if (!canSeeInternalFlow(u.role) || !isCashDesk(u.role)) deny();
+    const accs = await db.select().from(s.accounts).where(inArray(s.accounts.id, [t.fromAccountId, t.toAccountId]));
+    const from = accs.find((a) => a.id === t.fromAccountId);
+    const to = accs.find((a) => a.id === t.toAccountId);
+    if (!from || !to || from.id === to.id) deny("Hisoblar notoʻgʻri");
+    if (!seesAll(u) && !from!.responsibles.includes(u.id)) deny("Bu hisobga masʼul emassiz");
+    const row = { id: newId(), date: todayIso(), cashType: from!.cashType, fromAccountId: from!.id, toAccountId: to!.id, amount: money(t.amount), comment: clean(t.comment), createdBy: u.id };
+    await db.insert(s.transfers).values(row);
+    await log("transfers", row.id, "insert", null, row, u);
+  });
+}
+
+export async function confirmTransfer(id: string) {
+  return act(async (u) => {
+    const [t] = await db.select().from(s.transfers).where(eq(s.transfers.id, id));
+    if (!t) deny("Oʻtkazma topilmadi");
+    const [to] = await db.select().from(s.accounts).where(eq(s.accounts.id, t.toAccountId));
+    if (u.role !== "Bosh menejer" && !to?.responsibles.includes(u.id)) deny("Faqat qabul qiluvchi hisob masʼuli tasdiqlaydi");
+    if (!canSeeInternalFlow(u.role)) deny();
+    await db.update(s.transfers).set({ status: "Tasdiqlandi", confirmedBy: u.id }).where(eq(s.transfers.id, id));
+    await log("transfers", id, "confirm", null, null, u);
+  });
+}
+
+export async function addExpense(e: { categoryId: string; name: string; quantity: number; unitPrice: number; cashType: "Cash" | "Card"; comment: string | null }) {
+  return act(async (u) => {
+    if (!isCashDesk(u.role)) deny();
+    const [cat] = await db.select().from(s.expenseCategories).where(eq(s.expenseCategories.id, e.categoryId));
+    if (!cat) deny("Kategoriya topilmadi");
+    if (u.role !== "Admin" && !cat.allowedRoles.includes(u.role)) deny("Bu kategoriyaga xarajat kirita olmaysiz");
+    // Cash always leaves the head account, never a branch cash desk.
+    const accounts = await db.select().from(s.accounts);
+    const account = e.cashType === "Cash" ? accounts.find((a) => a.name === "Bosh hisob") : accounts.find((a) => a.cashType === "Card");
+    if (!account) deny("Hisob topilmadi");
+    const name = clean(e.name) ?? deny("Nomi kerak");
+    const quantity = Number(e.quantity);
+    if (!(quantity > 0)) deny("Soni notoʻgʻri");
+    const date = todayIso();
+    const row = { id: newId(), branchId: null, date, ...period(date), categoryId: cat.id, name: name as string, quantity, unitPrice: money(e.unitPrice), cashType: e.cashType, accountId: account!.id, comment: clean(e.comment), createdBy: u.id };
+    await db.insert(s.expenses).values(row);
+    await log("expenses", row.id, "insert", null, row, u);
+  });
+}
+
+export async function addCashFlow(c: { creditorId: string; kind: "in" | "out"; amount: number; comment: string | null }) {
+  return act(async (u) => {
+    if (!canSeeExternalFlow(u.role)) deny();
+    const accounts = await db.select().from(s.accounts);
+    const head = accounts.find((a) => a.name === "Bosh hisob");
+    const amount = money(c.amount);
+    const row = { id: newId(), date: todayIso(), creditorId: c.creditorId, amount: c.kind === "in" ? -amount : amount, accountId: head?.id ?? null, comment: clean(c.comment), createdBy: u.id };
+    await db.insert(s.cashFlows).values(row);
+    await log("cash_flows", row.id, "insert", null, row, u);
+  });
+}
+
+// ── Salaries ─────────────────────────────────────────────────────────────
+export async function addSalaryPayment(p: { branchId: string; userId: string; year: number; month: number; amount: number; accountId: string; comment: string | null }) {
+  return act(async (u) => {
+    if (!isCashDesk(u.role)) deny();
+    await inScope(u, p.branchId);
+    const [acc] = await db.select().from(s.accounts).where(eq(s.accounts.id, p.accountId));
+    if (!acc) deny("Hisob topilmadi");
+    const row = { id: newId(), branchId: p.branchId, userId: p.userId, year: p.year, month: p.month, date: todayIso(), amount: money(p.amount), cashType: acc!.cashType, accountId: acc!.id, comment: clean(p.comment), createdBy: u.id };
+    await db.insert(s.salaryPayments).values(row);
+    await log("salary_payments", row.id, "insert", null, row, u);
+  });
+}
+
+export async function setSalaryRate(role: string, kind: string, amount: number) {
+  return act(async (u) => {
+    if (!canSetSalaryRates(u.role)) deny();
+    if (kind !== "KPI" && kind !== "Belgilangan") deny();
+    const row = { id: newId(), role, kind, amount: money(amount), ...period(todayIso()), createdBy: u.id };
+    await db.insert(s.salaryRates).values({ id: row.id, role, kind, amount: row.amount, fromYear: row.year, fromMonth: row.month, createdBy: u.id });
+    await log("salary_rates", row.id, "insert", null, row, u);
+  });
+}
+
+// ── Leads and contracts ──────────────────────────────────────────────────
+export async function addLead(l: { branchId: string; firstName: string; lastName: string; gender: string; ageGroup: number; address: string; sourceId: string; status: string; fatherName: string; fatherPhone: string; motherName: string; motherPhone: string }) {
+  return act(async (u) => {
+    if (!isOffice(u.role)) deny();
+    await inScope(u, l.branchId);
+    if (l.firstName.trim().length < 3 || l.lastName.trim().length < 3) deny("Ism va familiya kamida 3 harf boʻlishi kerak");
+    if (!/^\d{9}$/.test(l.fatherPhone)) deny("Telefon 9 ta raqam boʻlishi kerak");
+    if (!LEAD_STATUSES.slice(0, 4).includes(l.status as LeadStatus)) deny();
+    const studentId = newId();
+    await db.transaction(async (tx) => {
+      await tx.insert(s.students).values({ id: studentId, branchId: l.branchId, firstName: l.firstName.trim(), lastName: l.lastName.trim(), gender: l.gender, createdBy: u.id });
+      await tx.insert(s.leads).values({ id: newId(), studentId, branchId: l.branchId, sourceId: l.sourceId, status: l.status, address: l.address, ageGroup: l.ageGroup, fatherName: l.fatherName, motherName: l.motherName, fatherPhone: l.fatherPhone, motherPhone: l.motherPhone, createdBy: u.id });
+    });
+  });
+}
+
+async function ownLead(u: SessionUser, id: string) {
+  if (!isOffice(u.role)) deny();
+  const [l] = await db.select().from(s.leads).where(eq(s.leads.id, id));
+  if (!l) deny("Lid topilmadi");
+  await inScope(u, l.branchId);
+  return l;
+}
+
+export async function setLeadStatus(id: string, status: string, groupId?: string | null) {
+  return act(async (u) => {
+    const l = await ownLead(u, id);
+    if (!LEAD_STATUSES.includes(status as LeadStatus)) deny();
+    if (status === LEAD_STATUSES[4] && !l.certificate) {
+      const [c] = await db.select({ id: s.contracts.id }).from(s.contracts).where(eq(s.contracts.studentId, l.studentId));
+      if (!c) deny("Avval tugʻilganlik guvohnomasini yuklang");
+    }
+    await db.update(s.leads).set({ status, ...(groupId !== undefined ? { groupId } : {}), updatedBy: u.id }).where(eq(s.leads.id, id));
+  });
+}
+
+export async function addLeadComment(leadId: string, text: string) {
+  return act(async (u) => {
+    await ownLead(u, leadId);
+    const t = clean(text) ?? deny("Izoh boʻsh");
+    await db.insert(s.leadComments).values({ id: newId(), leadId, text: t as string, createdBy: u.id });
+  });
+}
+
+const UPLOADS = path.resolve(process.env.UPLOAD_DIR ?? "./uploads");
+
+export async function uploadLeadCertificate(leadId: string, form: FormData) {
+  return act(async (u): Promise<FileRef> => {
+    await ownLead(u, leadId);
+    const file = form.get("file");
+    if (!(file instanceof File) || file.size === 0) deny("Fayl tanlanmagan");
+    const f = file as File;
+    if (f.size > 10 * 1024 * 1024) deny("Fayl 10 MB dan oshmasligi kerak");
+    const ext = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "application/pdf": ".pdf" }[f.type];
+    if (!ext) deny("Faqat rasm yoki PDF yuklash mumkin");
+    const rel = `Leads_Images/${newId()}${ext}`;
+    await mkdir(path.dirname(path.join(UPLOADS, rel)), { recursive: true });
+    await writeFile(path.join(UPLOADS, rel), Buffer.from(await f.arrayBuffer()));
+    const ref: FileRef = { name: f.name, url: `/files/${rel}`, isImage: f.type.startsWith("image/") };
+    await db.update(s.leads).set({ certificate: ref, updatedBy: u.id }).where(eq(s.leads.id, leadId));
+    return ref;
+  });
+}
+
+export async function createContractFromLead(leadId: string) {
+  return act(async (u): Promise<string> => {
+    const l = await ownLead(u, leadId);
+    if (!l.groupId) deny("Avval guruh tanlang");
+    if (!l.certificate) deny("Avval tugʻilganlik guvohnomasini yuklang");
+    const [existing] = await db.select({ id: s.contracts.id }).from(s.contracts).where(eq(s.contracts.studentId, l.studentId));
+    if (existing) return existing.id;
+    const [{ n }] = await db.select({ n: sql<number>`coalesce(max(number), 0)` }).from(s.contracts).where(eq(s.contracts.branchId, l.branchId));
+    const today = todayIso();
+    const id = newId();
+    await db.transaction(async (tx) => {
+      await tx.insert(s.contracts).values({ id, branchId: l.branchId, studentId: l.studentId, groupId: l.groupId, number: Number(n) + 1, startDate: l.demoDate ?? today, fatherName: l.fatherName, motherName: l.motherName, fatherPhone: l.fatherPhone, motherPhone: l.motherPhone, address: l.address, hasCertificate: true, certificate: l.certificate, createdBy: u.id });
+      const { year, month } = period(today);
+      const [price] = await tx.select().from(s.coursePrices).where(and(eq(s.coursePrices.branchId, l.branchId), eq(s.coursePrices.year, year), eq(s.coursePrices.month, month)));
+      if (price) await tx.insert(s.charges).values({ id: newId(), contractId: id, branchId: l.branchId, year, month, basePrice: price.price, createdBy: u.id });
+      await tx.update(s.leads).set({ status: LEAD_STATUSES[4], updatedBy: u.id }).where(eq(s.leads.id, leadId));
+    });
+    return id;
+  });
+}
+
+// ── Attendance and grades ────────────────────────────────────────────────
+async function ownGroup(u: SessionUser, groupId: string) {
+  if (!(await allowedGroupIds(u)).includes(groupId)) deny();
+}
+
+export async function markAttendance(groupId: string, contractId: string, date: string, status: "1" | "X" | null) {
+  return act(async (u) => {
+    await ownGroup(u, groupId);
+    if (date > todayIso()) deny("Kelajak sana");
+    const where = and(eq(s.attendance.groupId, groupId), eq(s.attendance.contractId, contractId), eq(s.attendance.date, date));
+    if (status === null) return void (await db.delete(s.attendance).where(where));
+    await db
+      .insert(s.attendance)
+      .values({ id: newId(), groupId, contractId, date, status, teacherId: u.id, createdBy: u.id })
+      .onConflictDoUpdate({ target: [s.attendance.groupId, s.attendance.contractId, s.attendance.date], set: { status } });
+  });
+}
+
+export async function markStaffAttendance(groupId: string, userId: string, date: string, status: "1" | "X" | null) {
+  return act(async (u) => {
+    if (!canMarkStaff(u.role)) deny();
+    await ownGroup(u, groupId);
+    if (date > todayIso()) deny("Kelajak sana");
+    const [g] = await db.select().from(s.groups).where(eq(s.groups.id, groupId));
+    if (g?.teacherId !== userId && g?.supporterId !== userId) deny("Xodim bu guruhda emas");
+    const where = and(eq(s.staffAttendance.userId, userId), eq(s.staffAttendance.date, date));
+    if (status === null) return void (await db.delete(s.staffAttendance).where(where));
+    await db
+      .insert(s.staffAttendance)
+      .values({ id: newId(), groupId, userId, date, status, createdBy: u.id })
+      .onConflictDoUpdate({ target: [s.staffAttendance.userId, s.staffAttendance.date], set: { status, groupId } });
+    await log("staff_attendance", `${userId}:${date}`, "mark", null, { status }, u);
+  });
+}
+
+export async function markGrade(groupId: string, contractId: string, date: string, field: "poem" | "habit", mark: string | null) {
+  return act(async (u) => {
+    await ownGroup(u, groupId);
+    if (date > todayIso()) deny("Kelajak sana");
+    await db
+      .insert(s.grades)
+      .values({ id: newId(), groupId, contractId, date, [field]: mark, createdBy: u.id })
+      .onConflictDoUpdate({ target: [s.grades.groupId, s.grades.contractId, s.grades.date], set: { [field]: mark } });
+  });
+}
+
+// ── Settings ─────────────────────────────────────────────────────────────
+export async function setTelegramReport(value: TelegramReport) {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    await db.insert(s.settings).values({ key: "telegramReport", value }).onConflictDoUpdate({ target: s.settings.key, set: { value } });
+  });
+}
+
+export async function recentLogs() {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    return db.select().from(s.auditLog).orderBy(desc(s.auditLog.at)).limit(100);
+  });
+}

@@ -1,13 +1,12 @@
 // Calculation rules from docs/TZ.md section 6. These become SQL views later.
-import type { DB, Session } from "./store";
-import type { Account, Charge, Contract, ContractStatus, Group, Role, SalaryRate, User } from "./types";
-import { SCHOOL_DAYS, THIS_MONTH, THIS_YEAR, TODAY } from "./seed";
+import type { Charge, Contract, ContractStatus, DB, Group, Role, SalaryRate, Session, User } from "./types";
+import { recentDays, THIS_MONTH, THIS_YEAR, TODAY } from "../today";
 
 export { TODAY, THIS_MONTH, THIS_YEAR };
-export const SCHOOL_DAYS_DESC = [...SCHOOL_DAYS].reverse().slice(0, 15);
+export const SCHOOL_DAYS_DESC = recentDays(15);
 
 /** Contracts sitting in a group on a given day (TakeAttendance.Students). */
-export function groupRoster(db: DB, groupId: string, day: string) {
+export function groupRoster(db: DB, groupId: string, day: string): Contract[] {
   return db.contracts.filter((c) => c.groupId === groupId && c.startDate <= day && (!c.endDate || c.endDate >= day));
 }
 
@@ -29,16 +28,18 @@ export function branchScope(db: DB, s: Session): string[] {
   return s.branchId === "all" ? allowed : allowed.filter((b) => b === s.branchId);
 }
 
+/** The server already limits teachers to their own groups. */
 export function visibleGroups(db: DB, s: Session): Group[] {
   const scope = branchScope(db, s);
-  return db.groups.filter(
-    (g) => scope.includes(g.branchId) && (s.role !== "Ustoz" || g.teacherId === s.userId),
-  );
+  return db.groups.filter((g) => scope.includes(g.branchId));
 }
 
 // ── Lookups ──────────────────────────────────────────────────────────────
 export function lookups(db: DB) {
-  const by = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]));
+  const by = <T extends { id: string }>(xs: T[]) => {
+    const m = new Map(xs.map((x) => [x.id, x]));
+    return { get: (id: string | null | undefined) => (id ? m.get(id) : undefined) };
+  };
   return {
     branch: by(db.branches),
     user: by(db.users),
@@ -55,8 +56,8 @@ export function lookups(db: DB) {
 }
 export type Lookups = ReturnType<typeof lookups>;
 
-export function studentName(l: Lookups, studentId: string) {
-  const s = l.student.get(studentId);
+export function studentName(l: Lookups, studentId: string | null | undefined) {
+  const s = l.student.get(studentId ?? "");
   return s ? `${s.firstName} ${s.lastName}` : "—";
 }
 
@@ -64,7 +65,7 @@ export function groupLabel(l: Lookups, groupId: string | null) {
   if (!groupId) return "—";
   const g = l.group.get(groupId);
   if (!g) return "—";
-  return `${g.name} · ${l.user.get(g.teacherId)?.fullName ?? ""}`;
+  return `${g.name} · ${l.user.get(g.teacherId ?? "")?.fullName ?? ""}`;
 }
 
 // ── Contracts ────────────────────────────────────────────────────────────
@@ -74,8 +75,9 @@ export function contractStatus(c: Contract, today = TODAY): ContractStatus {
   return "Faol";
 }
 
+/** AppSheet's Oxirgi_summa: the discount counts unless it still waits for approval. */
 export function chargeFinal(ch: Charge) {
-  return ch.discountStatus === "Tasdiqlandi" ? ch.basePrice - ch.discount : ch.basePrice;
+  return ch.discountStatus === "Tasdiqlashga" ? ch.basePrice : ch.basePrice - ch.discount;
 }
 
 export interface ChargeRow extends Charge {
@@ -95,12 +97,7 @@ export function chargeRows(db: DB, contractId: string): ChargeRow[] {
   let carried = 0;
   return rows.map((ch) => {
     const final = chargeFinal(ch);
-    const paid = pays
-      .filter((p) => {
-        const { y, m } = monthOf(p.date);
-        return y === ch.year && m === ch.month;
-      })
-      .reduce((s, p) => s + p.amount, 0);
+    const paid = pays.filter((p) => p.year === ch.year && p.month === ch.month).reduce((s, p) => s + p.amount, 0);
     const monthDebt = final - paid;
     const prevDebt = carried;
     carried += monthDebt;
@@ -131,37 +128,25 @@ export function financeIndex(db: DB): Map<string, ContractFinance> {
   for (const ch of db.charges) {
     const f = get(ch.contractId);
     const fin = chargeFinal(ch);
-    f.base += ch.basePrice;
-    f.discount += ch.discountStatus === "Tasdiqlandi" ? ch.discount : 0;
-    f.final += fin;
     f.monthlyPrice = Math.max(f.monthlyPrice, fin);
+    // Charges are created ahead of time; a month that has not come yet is not a debt.
+    if (ym(ch.year, ch.month) > ym(THIS_YEAR, THIS_MONTH)) continue;
+    f.base += ch.basePrice;
+    f.discount += ch.basePrice - fin;
+    f.final += fin;
     if (ch.year === THIS_YEAR && ch.month === THIS_MONTH) f.monthDebt += fin;
   }
   for (const p of db.payments) {
+    if (!p.contractId) continue;
     const f = get(p.contractId);
     f.paid += p.amount;
-    const { y, m } = monthOf(p.date);
-    if (y === THIS_YEAR && m === THIS_MONTH) f.monthDebt -= p.amount;
+    if (p.year === THIS_YEAR && p.month === THIS_MONTH) f.monthDebt -= p.amount;
   }
   for (const f of out.values()) f.debt = f.final - f.paid;
   return out;
 }
 
-// ── Accounts (TZ 6.2) ────────────────────────────────────────────────────
-export function accountBalance(db: DB, a: Account) {
-  let s = a.initialBalance;
-  for (const p of db.payments) if (p.accountId === a.id) s += p.amount;
-  for (const t of db.transfers) {
-    if (t.status !== "Tasdiqlandi") continue;
-    if (t.toAccountId === a.id) s += t.amount;
-    if (t.fromAccountId === a.id) s -= t.amount;
-  }
-  for (const e of db.expenses) if (e.accountId === a.id) s -= e.quantity * e.unitPrice;
-  for (const sp of db.salaryPayments) if (sp.accountId === a.id) s -= sp.amount;
-  for (const cf of db.cashFlows) if (cf.accountId === a.id) s -= cf.amount;
-  return s;
-}
-
+// ── Creditors (TZ 6.3) ───────────────────────────────────────────────────
 export function creditorBalance(db: DB, creditorId: string) {
   const c = db.creditors.find((x) => x.id === creditorId)!;
   return c.initialBalance - db.cashFlows.filter((f) => f.creditorId === creditorId).reduce((s, f) => s + f.amount, 0);
@@ -178,7 +163,7 @@ export function groupFill(db: DB, g: Group) {
 }
 
 // ── Salaries (TZ 6.5, 13) ────────────────────────────────────────────────
-export function rateFor(db: DB, role: Role, year: number, month: number): SalaryRate | null {
+export function rateFor(db: Pick<DB, "salaryRates">, role: Role, year: number, month: number): SalaryRate | null {
   const t = ym(year, month);
   return db.salaryRates.filter((r) => r.role === role && ym(r.fromYear, r.fromMonth) <= t).at(-1) ?? null;
 }
@@ -196,23 +181,41 @@ export function salaryRows(db: DB, year: number, month: number, branchIds: strin
     const k = `${p.userId}-${ym(p.year, p.month)}`;
     given.set(k, (given.get(k) ?? 0) + p.amount);
   }
-  const extras = new Map(db.salaryAssignments.map((a) => [`${a.userId}-${ym(a.year, a.month)}`, a]));
+  // A person can have one assignment per branch in the same month.
+  const extras = new Map<string, { fixed: number | null; teacherKpi: number; bonus: number; fine: number; revenueKpi: number; branchId: string }>();
+  for (const a of db.salaryAssignments) {
+    const k = `${a.userId}-${ym(a.year, a.month)}`;
+    const e = extras.get(k);
+    if (!e) extras.set(k, { fixed: a.fixed, teacherKpi: a.teacherKpi, bonus: a.bonus, fine: a.fine, revenueKpi: a.revenueKpi, branchId: a.branchId });
+    else {
+      e.fixed = a.fixed === null ? e.fixed : (e.fixed ?? 0) + a.fixed;
+      e.teacherKpi += a.teacherKpi;
+      e.bonus += a.bonus;
+      e.fine += a.fine;
+      e.revenueKpi += a.revenueKpi;
+    }
+  }
 
   const monthFor = (u: User, y: number, m: number) => {
-    const rate = rateFor(db, u.role, y, m);
     const k = `${u.id}-${ym(y, m)}`;
-    const present = days.get(k) ?? 0;
-    const fixed = rate?.kind === "Belgilangan" ? rate.amount : 0;
-    const kpi = rate?.kind === "KPI" ? rate.amount * present : 0;
     const a = extras.get(k);
+    const rate = rateFor(db, u.role, y, m);
+    const present = days.get(k) ?? 0;
+    const imported = a?.fixed !== null && a?.fixed !== undefined;
+    const fixed = imported ? a.fixed! : rate?.kind === "Belgilangan" ? rate.amount : 0;
+    const kpi = (a?.teacherKpi ?? 0) + (!imported && rate?.kind === "KPI" ? rate.amount * present : 0);
     const bonus = a?.bonus ?? 0;
     const fine = a?.fine ?? 0;
     const revenueKpi = a?.revenueKpi ?? 0;
-    return { rate, present, fixed, kpi, bonus, fine, revenueKpi, total: fixed + kpi + bonus + revenueKpi - fine, given: given.get(k) ?? 0 };
+    return { rate, present, imported, fixed, kpi, bonus, fine, revenueKpi, total: fixed + kpi + bonus + revenueKpi - fine, given: given.get(k) ?? 0 };
   };
 
   return db.users
-    .filter((u) => rateFor(db, u.role, year, month) && branchIds.includes(u.branchIds[0] ?? "b2"))
+    .filter((u) => {
+      const a = extras.get(`${u.id}-${ym(year, month)}`);
+      if (a) return branchIds.includes(a.branchId);
+      return rateFor(db, u.role, year, month) !== null && u.branchIds.some((b) => branchIds.includes(b));
+    })
     .map((user) => {
       const cur = monthFor(user, year, month);
       let prev = 0;
@@ -221,7 +224,8 @@ export function salaryRows(db: DB, year: number, month: number, branchIds: strin
         const x = monthFor(user, y, t - y * 12);
         prev += x.total - x.given;
       }
-      return { id: user.id, user, userId: user.id, branchId: user.branchIds[0] ?? "b2", year, month, ...cur, prev, balance: cur.total + prev - cur.given };
+      const branchId = extras.get(`${user.id}-${ym(year, month)}`)?.branchId ?? user.branchIds[0] ?? "";
+      return { id: user.id, user, userId: user.id, branchId, year, month, ...cur, prev, balance: cur.total + prev - cur.given };
     });
 }
 
@@ -252,18 +256,13 @@ export function gradeStats(db: DB, groupId: string, field: "poem" | "habit", [fr
 
 // ── Profit (TZ 6.6) ──────────────────────────────────────────────────────
 export function profit(db: DB, branchIds: string[], year: number, month: number | null) {
-  const inPeriod = (d: string) => {
-    const { y, m } = monthOf(d);
-    return y === year && (month === null || m === month);
-  };
-  const income = db.payments.filter((p) => branchIds.includes(p.branchId) && inPeriod(p.date)).reduce((s, p) => s + p.amount, 0);
+  const inPeriod = (x: { year: number; month: number }) => x.year === year && (month === null || x.month === month);
+  const income = db.payments.filter((p) => branchIds.includes(p.branchId) && inPeriod(p)).reduce((s, p) => s + p.amount, 0);
   // Company-wide expenses have no branch, so they only count for the whole company.
   const whole = branchIds.length === db.branches.length;
   const expense = db.expenses
-    .filter((e) => (e.branchId === null ? whole : branchIds.includes(e.branchId)) && inPeriod(e.date))
+    .filter((e) => (e.branchId === null ? whole : branchIds.includes(e.branchId)) && inPeriod(e))
     .reduce((s, e) => s + e.quantity * e.unitPrice, 0);
-  const salary = db.salaryPayments
-    .filter((p) => branchIds.includes(p.branchId) && p.year === year && (month === null || p.month === month))
-    .reduce((s, p) => s + p.amount, 0);
+  const salary = db.salaryPayments.filter((p) => branchIds.includes(p.branchId) && inPeriod(p)).reduce((s, p) => s + p.amount, 0);
   return { income, expense, salary, profit: income - expense - salary };
 }

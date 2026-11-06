@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { Bell, LogOut, Menu, X } from "lucide-react";
-import { DEMO_ROLES, restoreSession, setBranch, setRole, useDb } from "@/lib/data/store";
-import { seesAllBranches, TODAY } from "@/lib/data/calc";
+import { signOut } from "@/app/actions";
+import { clearError, setBranch, useUi, type SessionUserLite } from "@/lib/data/store";
+import { TODAY } from "@/lib/data/calc";
 import { cn, dateLong } from "@/lib/format";
 import { Avatar, IconButton } from "@/components/ui";
 import { canSee, NAV } from "./nav";
@@ -64,12 +65,13 @@ function Sidebar({ role, onNavigate }: { role: Role; onNavigate?: () => void }) 
   );
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
-  const { db, session } = useDb();
+export function AppShell({ user, branches, children }: { user: SessionUserLite; branches: { id: string; name: string }[]; children: ReactNode }) {
+  const { branchId, error } = useUi();
   const [open, setOpen] = useState(false);
-  useEffect(() => restoreSession(), []);
-  const me = db.users.find((u) => u.id === session.userId)!;
-  const branchOptions = seesAllBranches(session) ? db.branches : db.branches.filter((b) => me.branchIds.includes(b.id));
+  const seesAll = user.role === "Admin" || user.role === "Bosh menejer";
+  const branchOptions = seesAll ? branches : branches.filter((b) => user.branchIds.includes(b.id));
+  const me = user;
+  const session = { role: user.role, branchId };
 
   return (
     <div className="flex min-h-screen">
@@ -110,8 +112,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </label>
           <select
             id="branch"
-            value={session.branchId}
+            value={branchOptions.length < 2 ? (branchOptions[0]?.id ?? "") : branchId}
             onChange={(e) => setBranch(e.target.value)}
+            disabled={branchOptions.length < 2}
             className="h-10 min-w-0 max-w-[48vw] rounded-lg border border-border-strong bg-surface px-3 text-sm font-semibold sm:max-w-none"
           >
             {branchOptions.length > 1 && <option value="all">Barcha filiallar</option>}
@@ -124,21 +127,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="hidden text-sm text-muted md:inline">{dateLong(TODAY)}</span>
 
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
-            <div className="hidden items-center gap-2 rounded-lg border border-dashed border-accent bg-accent-soft px-2 py-1 sm:flex">
-              <label htmlFor="role" className="text-[11px] font-bold uppercase tracking-wide text-[#8a5a00]">
-                Demo rol
-              </label>
-              <select
-                id="role"
-                value={session.role}
-                onChange={(e) => setRole(e.target.value as Role)}
-                className="h-7 rounded-md bg-transparent text-[13px] font-semibold"
-              >
-                {DEMO_ROLES.map((r) => (
-                  <option key={r}>{r}</option>
-                ))}
-              </select>
-            </div>
             <IconButton label="Bildirishnomalar">
               <Bell size={19} aria-hidden="true" />
             </IconButton>
@@ -149,23 +137,22 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <p className="text-xs text-muted">{session.role}</p>
               </div>
             </div>
-            <Link href="/login" aria-label="Chiqish" title="Chiqish" className="inline-flex size-10 items-center justify-center rounded-lg text-muted hover:bg-black/5 hover:text-text">
-              <LogOut size={18} aria-hidden="true" />
-            </Link>
+            <form action={signOut}>
+              <button type="submit" aria-label="Chiqish" title="Chiqish" className="inline-flex size-10 items-center justify-center rounded-lg text-muted hover:bg-black/5 hover:text-text">
+                <LogOut size={18} aria-hidden="true" />
+              </button>
+            </form>
           </div>
         </header>
 
-        {/* role switcher for phones */}
-        <div className="flex items-center gap-2 border-b border-dashed border-accent bg-accent-soft px-4 py-2 sm:hidden">
-          <label htmlFor="role-m" className="text-[11px] font-bold uppercase tracking-wide text-[#8a5a00]">
-            Demo rol
-          </label>
-          <select id="role-m" value={session.role} onChange={(e) => setRole(e.target.value as Role)} className="h-8 flex-1 rounded-md bg-transparent text-[13px] font-semibold">
-            {DEMO_ROLES.map((r) => (
-              <option key={r}>{r}</option>
-            ))}
-          </select>
-        </div>
+        {error && (
+          <div role="alert" className="flex items-center justify-between gap-3 bg-danger-soft px-4 py-2 text-sm text-danger lg:px-8">
+            {error}
+            <IconButton label="Yopish" onClick={clearError}>
+              <X size={16} aria-hidden="true" />
+            </IconButton>
+          </div>
+        )}
 
         <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 lg:px-8 lg:py-8">
           <Suspense fallback={<p className="text-sm text-muted">Yuklanmoqda…</p>}>{children}</Suspense>

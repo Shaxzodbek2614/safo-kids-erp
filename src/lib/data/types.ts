@@ -19,8 +19,8 @@ export type Role =
 export interface Branch {
   id: ID;
   name: string;
-  accountId: ID;
-  status: "Faol" | "Nofaol";
+  accountId: ID | null;
+  status: string;
 }
 
 export interface User {
@@ -38,7 +38,7 @@ export interface Room {
   branchId: ID;
   name: string;
   capacity: number;
-  status: "Faol" | "Nofaol";
+  status: string;
 }
 
 export interface Group {
@@ -46,10 +46,10 @@ export interface Group {
   branchId: ID;
   name: string;
   number: number;
-  teacherId: ID;
+  teacherId: ID | null;
   supporterId: ID | null;
-  roomId: ID;
-  status: "Rejada" | "Faol" | "Nofaol";
+  roomId: ID | null;
+  status: string;
 }
 
 export interface Student {
@@ -58,8 +58,8 @@ export interface Student {
   firstName: string;
   lastName: string;
   parentName: string;
-  gender: "Erkak" | "Ayol";
-  birthDate: string;
+  gender: string | null;
+  birthDate: string | null;
 }
 
 export const LEAD_STATUSES = [
@@ -102,7 +102,7 @@ export interface Lead {
   id: ID;
   studentId: ID;
   branchId: ID;
-  sourceId: ID;
+  sourceId: ID | null;
   status: LeadStatus;
   groupId: ID | null;
   address: string;
@@ -115,7 +115,7 @@ export interface Lead {
   /** tugʻilganlik guvohnomasi (metrika), required for "Oʻqishni boshladi" */
   certificate: FileRef | null;
   createdAt: string;
-  createdBy: ID;
+  createdBy: ID | null;
 }
 
 export interface LeadComment {
@@ -123,7 +123,7 @@ export interface LeadComment {
   leadId: ID;
   text: string;
   createdAt: string;
-  createdBy: ID;
+  createdBy: ID | null;
 }
 
 export const STOP_REASONS = [
@@ -141,8 +141,8 @@ export interface Contract {
   id: ID;
   branchId: ID;
   studentId: ID;
-  groupId: ID;
-  type: "Pullik" | "Grant";
+  groupId: ID | null;
+  type: string;
   number: number;
   startDate: string;
   endDate: string | null;
@@ -171,15 +171,15 @@ export interface Charge {
   basePrice: number;
   discount: number;
   discountReason: string | null;
-  discountStatus: Confirm | null;
+  discountStatus: string | null;
 }
 
 export type CashType = "Cash" | "Card" | "Bank";
-export const CASH_LABEL: Record<CashType, string> = { Cash: "Naqd", Card: "Karta", Bank: "Bank" };
+export const CASH_LABEL: Record<string, string> = { Cash: "Naqd", Card: "Karta", Bank: "Bank" };
 
 export interface Account {
   id: ID;
-  cashType: CashType;
+  cashType: string;
   name: string;
   responsibles: ID[];
   initialBalance: number;
@@ -188,16 +188,19 @@ export interface Account {
 export interface Payment {
   id: ID;
   branchId: ID;
-  contractId: ID;
+  /** null only for imported payments whose contract was deleted in AppSheet */
+  contractId: ID | null;
   date: string;
+  year: number;
+  month: number;
   amount: number;
-  cashType: CashType;
-  accountId: ID;
-  accountantId: ID;
+  cashType: string | null;
+  accountId: ID | null;
+  accountantId: ID | null;
   discountTypeId: ID | null;
   discount: number;
-  discountStatus: Confirm | null;
-  nonCashStatus: Confirm | null;
+  discountStatus: string | null;
+  nonCashStatus: string | null;
   comment: string | null;
   createdAt: string;
 }
@@ -211,19 +214,20 @@ export interface DiscountType {
 export interface Transfer {
   id: ID;
   date: string;
-  cashType: CashType;
+  cashType: string;
   fromAccountId: ID;
   toAccountId: ID;
   amount: number;
-  status: Confirm;
+  status: string;
   comment: string | null;
-  createdBy: ID;
+  createdBy: ID | null;
 }
 
 export interface ExpenseCategory {
   id: ID;
   name: string;
-  kind: "Xarajat" | "Qayta investitsiya" | "Dividend";
+  kind: string;
+  allowedRoles: string[];
 }
 
 export interface Expense {
@@ -231,12 +235,14 @@ export interface Expense {
   /** set on imported history only; new expenses are company-wide */
   branchId: ID | null;
   date: string;
-  categoryId: ID;
+  year: number;
+  month: number;
+  categoryId: ID | null;
   name: string;
   quantity: number;
   unitPrice: number;
-  cashType: CashType;
-  accountId: ID;
+  cashType: string;
+  accountId: ID | null;
   comment: string | null;
 }
 
@@ -252,7 +258,7 @@ export interface CashFlow {
   creditorId: ID;
   /** positive = repaid (money leaves), negative = borrowed (money comes in) */
   amount: number;
-  accountId: ID;
+  accountId: ID | null;
   comment: string | null;
 }
 
@@ -262,6 +268,9 @@ export interface SalaryAssignment {
   userId: ID;
   year: number;
   month: number;
+  /** imported from AppSheet; null = calculate from salary_rates */
+  fixed: number | null;
+  teacherKpi: number;
   bonus: number;
   fine: number;
   revenueKpi: number;
@@ -270,8 +279,8 @@ export interface SalaryAssignment {
 /** Set per role by Bosh menejer. KPI = sum per attended day, Belgilangan = sum per month. */
 export interface SalaryRate {
   id: ID;
-  role: Role;
-  kind: "KPI" | "Belgilangan";
+  role: string;
+  kind: string;
   amount: number;
   fromYear: number;
   fromMonth: number;
@@ -282,7 +291,7 @@ export interface StaffAttendance {
   groupId: ID;
   userId: ID;
   date: string;
-  status: "1" | "X";
+  status: string;
 }
 
 export interface SalaryPayment {
@@ -293,7 +302,8 @@ export interface SalaryPayment {
   month: number;
   date: string;
   amount: number;
-  accountId: ID;
+  cashType: string | null;
+  accountId: ID | null;
   comment: string | null;
 }
 
@@ -302,7 +312,7 @@ export interface Attendance {
   groupId: ID;
   contractId: ID;
   date: string;
-  status: "1" | "X";
+  status: string;
 }
 
 export type GradeMark = "Topshirdi" | "Topshirolmadi" | "Kelmadi";
@@ -312,8 +322,8 @@ export interface Grade {
   groupId: ID;
   contractId: ID;
   date: string;
-  poem: GradeMark | null;
-  habit: GradeMark | null;
+  poem: string | null;
+  habit: string | null;
 }
 
 export interface CoursePrice {
@@ -330,4 +340,55 @@ export interface LessonDays {
   year: number;
   month: number;
   days: number;
+}
+
+export interface TelegramReport {
+  weekday: number;
+  time: string;
+  recipients: string[];
+}
+
+/** What a page receives from the server, already limited to the user's role and branches. */
+export interface DB {
+  branches: Branch[];
+  users: User[];
+  rooms: Room[];
+  groups: Group[];
+  students: Student[];
+  leads: Lead[];
+  leadComments: LeadComment[];
+  leadSources: LeadSource[];
+  contracts: Contract[];
+  charges: Charge[];
+  payments: Payment[];
+  accounts: Account[];
+  accountBalances: Record<string, number>;
+  discountTypes: DiscountType[];
+  transfers: Transfer[];
+  expenseCategories: ExpenseCategory[];
+  expenses: Expense[];
+  creditors: Creditor[];
+  cashFlows: CashFlow[];
+  salaryAssignments: SalaryAssignment[];
+  salaryPayments: SalaryPayment[];
+  salaryRates: SalaryRate[];
+  attendance: Attendance[];
+  staffAttendance: StaffAttendance[];
+  grades: Grade[];
+  coursePrices: CoursePrice[];
+  lessonDays: LessonDays[];
+  telegramReport: TelegramReport;
+  pendingApprovals: number;
+}
+
+export interface Session {
+  role: Role;
+  userId: string;
+  branchId: string | "all";
+}
+
+export interface ActionResult<T = undefined> {
+  ok: boolean;
+  error?: string;
+  value?: T;
 }

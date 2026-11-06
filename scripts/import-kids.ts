@@ -137,7 +137,7 @@ async function main() {
 
   // A few students have no branch of their own; their lead or contract knows it.
   const leadBranch = new Map([...R("Leads"), ...R("Contracts")].map((x) => [String(x.StudentID), str(x.BranchID)]));
-  const allStudents = R("Students").map((x) => ({ ...x, BranchID: str(x.BranchID) ?? leadBranch.get(String(x.StudentID)) ?? null }));
+  const allStudents: Row[] = R("Students").map((x) => ({ ...x, BranchID: str(x.BranchID) ?? leadBranch.get(String(x.StudentID)) ?? null }));
   const studentRows = allStudents.filter((x) => x.BranchID);
   note(`Talabalar: ${allStudents.length - studentRows.length} ta yozuvda filial yoʻq va lid/shartnomasi ham yoʻq, olinmadi`);
   const studentIds = new Set(studentRows.map((x) => String(x.StudentID)));
