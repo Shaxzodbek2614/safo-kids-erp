@@ -1,0 +1,15 @@
+# Local database for development. Server setup: docker-compose.yml
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: safokids
+      POSTGRES_DB: safokids
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env.local}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:

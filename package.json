@@ -6,12 +6,18 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "db:up": "docker compose --env-file .env.local -f docker-compose.dev.yml up -d",
+    "db:generate": "tsx --env-file=.env.local node_modules/.bin/drizzle-kit generate",
+    "db:migrate": "tsx --env-file=.env.local node_modules/.bin/drizzle-kit migrate",
+    "import": "tsx --env-file=.env.local scripts/import-kids.ts"
   },
   "dependencies": {
     "clsx": "^2.1.1",
+    "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.67.0",
     "next": "16.4.4",
+    "postgres": "^4.1.0",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
@@ -20,9 +26,12 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "drizzle-kit": "^0.31.11",
     "eslint": "^9",
     "eslint-config-next": "16.4.4",
+    "exceljs": "^4.4.0",
     "tailwindcss": "^4",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }
