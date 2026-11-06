@@ -1,22 +1,35 @@
-# Safo Kids — web ilova (demo)
+# Safo Kids boshqaruv tizimi
 
-AppSheet tizimining yangi web versiyasi. Hozircha **demo ma'lumotlar** bilan ishlaydi: barcha ismlar va raqamlar o'ylab topilgan, baza hali ulanmagan. Sahifa yangilansa, kiritilgan o'zgarishlar boshlang'ich holatiga qaytadi.
+Next.js 16, PostgreSQL 17, Drizzle. To'liq talablar: `../docs/TZ.md`.
 
-## Ishga tushirish
+## Kompyuterda ishga tushirish
 
 ```bash
-npm install
+colima start
+npm run db:up
 npm run dev
 ```
 
-Brauzerda `http://localhost:3000` manzilini oching.
+Brauzerda `http://localhost:3000`. Sinov loginlari `.dev-logins.txt` faylida (GitHub'ga yuklanmaydi).
 
-Yuqoridagi **"Demo rol"** tanlovi orqali tizimni turli lavozimlar ko'zi bilan ko'rish mumkin: Admin, Bosh menejer, Administrator+Hisobchi va Ustoz.
+## Foydali buyruqlar
+
+```bash
+npm run import -- /path/to/Kids.xlsx        # bazani Exceldan to'liq qayta yuklaydi
+npm run set-password -- email-yoki-telefon parol
+npm run db:generate && npm run db:migrate   # sxema o'zgargandan keyin
+```
+
+`npm run import` barcha jadvallarni, shu jumladan parollarni tozalaydi.
 
 ## Tuzilishi
 
-- `src/app/(app)/*`: sahifalar (Bosh sahifa, Lidlar, Shartnomalar, To'lovlar, Qarzdorlik, Davomat va boshqalar)
-- `src/lib/data/types.ts`: ma'lumotlar modeli (`docs/TZ.md`, 4-bo'lim)
-- `src/lib/data/seed.ts`: demo ma'lumotlar
-- `src/lib/data/store.ts`: xotiradagi saqlash va amallar. Baza ulanganda shu nomdagi server action'lar bilan almashtiriladi
-- `src/lib/data/calc.ts`: hisob-kitob qoidalari (`docs/TZ.md`, 6-bo'lim)
+- `src/db/schema.ts`: baza sxemasi. `drizzle/`: migratsiyalar
+- `src/app/actions.ts`: barcha yozish amallari va ularning ruxsat tekshiruvi
+- `src/lib/server/load.ts`: sahifalar uchun ma'lumot, rol va filial bo'yicha cheklangan
+- `src/lib/server/session.ts`: login va sessiyalar
+- `src/lib/data/permissions.ts`: rollar qoidalari
+- `src/lib/data/calc.ts`: hisob-kitob qoidalari
+- `src/app/(app)/*/page.tsx`: server qismi, `client.tsx`: interfeys
+- `scripts/worker.ts`: fon vazifalari (oylik hisoblanma)
+- `Dockerfile`, `docker-compose.yml`, `docker/`: server. Yo'riqnoma: `../docs/SERVER.md`
