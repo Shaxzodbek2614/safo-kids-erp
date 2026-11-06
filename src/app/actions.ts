@@ -5,12 +5,14 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db, schema as s } from "@/db";
 import { canEditPayments, canMarkStaff, canSeeExternalFlow, canSeeInternalFlow, canSetSalaryRates, paymentCashTypes } from "@/lib/data/permissions";
 import { LEAD_STATUSES, type ActionResult, type FileRef, type LeadStatus, type Role, type TelegramReport } from "@/lib/data/types";
+import { createMonthlyCharges } from "@/lib/server/charges";
 import { allowedBranches, allowedGroupIds, seesAll } from "@/lib/server/load";
+import { hashPassword } from "@/lib/server/password";
 import { login, logout, requireUser, type SessionUser } from "@/lib/server/session";
 import { todayIso } from "@/lib/today";
 
@@ -317,6 +319,19 @@ export async function createContractFromLead(leadId: string) {
   });
 }
 
+export async function updateContract(id: string, patch: { groupId: string | null; endDate: string | null; stopReason: string | null }) {
+  return act(async (u) => {
+    if (!isOffice(u.role)) deny();
+    const [c] = await db.select().from(s.contracts).where(eq(s.contracts.id, id));
+    if (!c) deny("Shartnoma topilmadi");
+    await inScope(u, c.branchId);
+    if (patch.endDate && patch.endDate < c.startDate) deny("Tugash sanasi boshlanishdan oldin boʻlishi mumkin emas");
+    if (patch.endDate && !patch.stopReason) deny("Toʻxtatish sababini tanlang");
+    await db.update(s.contracts).set({ groupId: patch.groupId, endDate: patch.endDate, stopReason: patch.endDate ? patch.stopReason : null, updatedBy: u.id }).where(eq(s.contracts.id, id));
+    await log("contracts", id, "update", { groupId: c.groupId, endDate: c.endDate, stopReason: c.stopReason }, patch, u);
+  });
+}
+
 // ── Attendance and grades ────────────────────────────────────────────────
 async function ownGroup(u: SessionUser, groupId: string) {
   if (!(await allowedGroupIds(u)).includes(groupId)) deny();
@@ -364,6 +379,45 @@ export async function markGrade(groupId: string, contractId: string, date: strin
 }
 
 // ── Settings ─────────────────────────────────────────────────────────────
+export async function saveUser(p: { id: string | null; fullName: string; role: string; branchIds: string[]; phone: string; email: string; password: string }) {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    if (p.role === "Admin" && u.role !== "Admin") deny("Admin rolini faqat Admin beradi");
+    const fullName = clean(p.fullName) ?? deny("Ism kerak");
+    const phone = p.phone.replace(/\D/g, "").slice(-9);
+    if (phone && phone.length !== 9) deny("Telefon 9 ta raqam boʻlishi kerak");
+    if (p.password && p.password.length < 8) deny("Parol kamida 8 belgi boʻlishi kerak");
+    const email = clean(p.email)?.toLowerCase() ?? null;
+    const taken = await db.select({ id: s.users.id, phone: s.users.phone, email: s.users.email }).from(s.users).where(or(email ? eq(s.users.email, email) : undefined, phone ? eq(s.users.phone, phone) : undefined));
+    if (taken.some((x) => x.id !== p.id)) deny("Bu telefon yoki email boshqa xodimda bor");
+    const values = { fullName: fullName as string, role: p.role, branchIds: p.branchIds, phone, email, ...(p.password ? { passwordHash: await hashPassword(p.password) } : {}) };
+    const id = p.id ?? newId();
+    if (p.id) await db.update(s.users).set(values).where(eq(s.users.id, p.id));
+    else await db.insert(s.users).values({ id, ...values });
+    await log("users", id, p.id ? "update" : "insert", null, { fullName: values.fullName, role: values.role, branchIds: values.branchIds, passwordChanged: Boolean(p.password) }, u);
+  });
+}
+
+export async function setCoursePrice(branchId: string, year: number, month: number, price: number) {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    const value = money(price);
+    await db
+      .insert(s.coursePrices)
+      .values({ id: newId(), branchId, year, month, price: value })
+      .onConflictDoUpdate({ target: [s.coursePrices.branchId, s.coursePrices.year, s.coursePrices.month], set: { price: value } });
+    await log("course_prices", `${branchId}:${year}-${month}`, "set", null, { price: value }, u);
+  });
+}
+
+export async function runMonthlyCharges() {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    const { year, month } = period(todayIso());
+    return createMonthlyCharges(year, month);
+  });
+}
+
 export async function setTelegramReport(value: TelegramReport) {
   return act(async (u) => {
     if (!seesAll(u)) deny();

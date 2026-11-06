@@ -1,0 +1,26 @@
+# App image. The worker reuses the `deps` stage; see docker-compose.yml.
+FROM node:22-slim AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+
+FROM deps AS build
+COPY . .
+# Only checked at import time during the build; nothing connects.
+RUN DATABASE_URL=postgres://build@localhost/build npm run build
+
+FROM node:22-slim AS app
+WORKDIR /app
+ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
+RUN useradd -m safokids && mkdir -p /srv/uploads && chown safokids /srv/uploads
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static
+COPY --from=build /app/public ./public
+USER safokids
+EXPOSE 3000
+CMD ["node", "server.js"]
+
+# Migrations, imports and background jobs need the sources and dev tools.
+FROM deps AS worker
+COPY . .
+CMD ["npx", "tsx", "scripts/worker.ts"]

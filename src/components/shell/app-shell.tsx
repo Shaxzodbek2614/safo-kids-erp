@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useState, type ReactNode } from "react";
@@ -15,12 +16,7 @@ import type { Role } from "@/lib/data/types";
 function Logo() {
   return (
     <Link href="/" className="flex items-center gap-2.5 px-2">
-      <span className="inline-flex size-9 items-center justify-center rounded-xl bg-primary text-white" aria-hidden="true">
-        <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 3c-2.5 3-6 4-6 8a6 6 0 0 0 12 0c0-4-3.5-5-6-8Z" />
-          <path d="M9.5 13.5a2.5 2.5 0 0 0 5 0" />
-        </svg>
-      </span>
+      <Image src="/logo-mark.png" alt="" width={40} height={40} priority />
       <span className="leading-tight">
         <span className="block text-[15px] font-extrabold tracking-tight">Safo Kids</span>
         <span className="block text-[11px] font-semibold text-muted">Boshqaruv tizimi</span>

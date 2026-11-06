@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/server/session";
 import { LoginForm } from "./form";
@@ -10,11 +11,8 @@ export default async function LoginPage() {
     <div className="grid min-h-screen lg:grid-cols-2">
       <div className="hidden flex-col justify-between bg-primary p-12 text-white lg:flex">
         <div className="flex items-center gap-3">
-          <span className="inline-flex size-10 items-center justify-center rounded-xl bg-white/15" aria-hidden="true">
-            <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 3c-2.5 3-6 4-6 8a6 6 0 0 0 12 0c0-4-3.5-5-6-8Z" />
-              <path d="M9.5 13.5a2.5 2.5 0 0 0 5 0" />
-            </svg>
+          <span className="inline-flex size-12 items-center justify-center rounded-xl bg-white p-1">
+            <Image src="/logo-mark.png" alt="" width={40} height={40} priority />
           </span>
           <span className="text-lg font-extrabold">Safo Kids</span>
         </div>
@@ -26,6 +24,7 @@ export default async function LoginPage() {
       </div>
       <div className="flex items-center justify-center px-4 py-12">
         <div className="w-full max-w-sm">
+          <Image src="/logo.png" alt="Safo bogʻchasi" width={431} height={640} priority className="mx-auto mb-8 h-44 w-auto lg:hidden" />
           <h2 className="text-2xl font-extrabold tracking-tight">Tizimga kirish</h2>
           <p className="mt-1 text-sm text-muted">Email yoki telefon raqamingiz bilan kiring</p>
           <LoginForm />

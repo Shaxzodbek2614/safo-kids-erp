@@ -82,6 +82,10 @@ export const addLead = (l: Parameters<typeof api.addLead>[0]) => run(api.addLead
 export const setLeadStatus = (id: string, status: string, groupId?: string | null) => run(api.setLeadStatus(id, status, groupId));
 export const addLeadComment = (leadId: string, text: string) => run(api.addLeadComment(leadId, text));
 export const createContractFromLead = (leadId: string) => run(api.createContractFromLead(leadId));
+export const updateContract = (id: string, p: Parameters<typeof api.updateContract>[1]) => run(api.updateContract(id, p));
+export const saveUser = (p: Parameters<typeof api.saveUser>[0]) => run(api.saveUser(p));
+export const setCoursePrice = (branchId: string, year: number, month: number, price: number) => run(api.setCoursePrice(branchId, year, month, price));
+export const runMonthlyCharges = () => run(api.runMonthlyCharges());
 export const setTelegramReport = (value: TelegramReport) => run(api.setTelegramReport(value));
 
 export async function uploadLeadCertificate(leadId: string, file: File): Promise<FileRef | undefined> {

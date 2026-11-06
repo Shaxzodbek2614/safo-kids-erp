@@ -1,0 +1,75 @@
+# Server setup (docs/TZ.md section 2). Configuration comes from .env next to this file.
+#   docker compose up -d --build
+#   docker compose run --rm migrate
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: safokids
+      POSTGRES_DB: safokids
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U safokids"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: { context: ., target: app }
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment: &env
+      DATABASE_URL: postgres://safokids:${POSTGRES_PASSWORD}@postgres:5432/safokids
+      UPLOAD_DIR: /srv/uploads
+      COOKIE_SECURE: "true"
+    volumes:
+      - uploads:/srv/uploads
+
+  worker:
+    build: { context: ., target: worker }
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment: *env
+
+  migrate:
+    build: { context: ., target: worker }
+    profiles: [tools]
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment: *env
+    command: ["npx", "drizzle-kit", "migrate"]
+
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./docker/backup.sh:/backup.sh:ro
+      - uploads:/srv/uploads:ro
+      - ./backups:/backups
+    entrypoint: ["sh", "/backup.sh"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set in .env}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+
+volumes:
+  pgdata:
+  uploads:
+  caddy:

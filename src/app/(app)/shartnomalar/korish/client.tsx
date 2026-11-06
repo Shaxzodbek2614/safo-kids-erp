@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, FileText, Phone, Plus } from "lucide-react";
-import { useDb } from "@/lib/data/store";
+import { ArrowLeft, Pencil, Phone, Plus } from "lucide-react";
+import { updateContract, useDb } from "@/lib/data/store";
 import { paymentCashTypes } from "@/lib/data/permissions";
 import { chargeRows, contractStatus, financeIndex, groupLabel, lookups, studentName } from "@/lib/data/calc";
-import { CASH_LABEL } from "@/lib/data/types";
+import { CASH_LABEL, STOP_REASONS, type Contract } from "@/lib/data/types";
 import { MONTHS, cn, date, money, phone } from "@/lib/format";
-import { Badge, Card, CardHeader, CertificatePreview, Empty, LinkButton, Stat, Table, Tabs, Td, Th } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, CertificatePreview, Empty, Field, Input, LinkButton, Modal, Select, Stat, Table, Tabs, Td, Th } from "@/components/ui";
 
 export default function ContractPage() {
   const id = useSearchParams().get("id") ?? "";
@@ -17,6 +17,7 @@ export default function ContractPage() {
   const L = lookups(db);
   const c = db.contracts.find((x) => x.id === id);
   const [tab, setTab] = useState<"charges" | "payments" | "attendance" | "grades">("charges");
+  const [editing, setEditing] = useState(false);
   if (!c) return <Empty title="Shartnoma topilmadi" />;
 
   const f = financeIndex(db).get(c.id) ?? { base: 0, discount: 0, final: 0, paid: 0, debt: 0, monthDebt: 0, monthlyPrice: 0 };
@@ -49,9 +50,9 @@ export default function ContractPage() {
               <Plus size={16} aria-hidden="true" /> Toʻlov qabul qilish
             </LinkButton>
           )}
-          <LinkButton href="#" variant="secondary">
-            <FileText size={16} aria-hidden="true" /> Shartnoma PDF
-          </LinkButton>
+          <Button variant="secondary" onClick={() => setEditing(true)}>
+            <Pencil size={16} aria-hidden="true" /> Tahrirlash
+          </Button>
         </div>
       </div>
 
@@ -244,6 +245,67 @@ export default function ContractPage() {
           </div>
         </Card>
       </div>
+      {editing && <EditContract contract={c} onClose={() => setEditing(false)} />}
     </>
+  );
+}
+
+function EditContract({ contract, onClose }: { contract: Contract; onClose: () => void }) {
+  const { db } = useDb();
+  const [groupId, setGroupId] = useState(contract.groupId ?? "");
+  const [endDate, setEndDate] = useState(contract.endDate ?? "");
+  const [stopReason, setStopReason] = useState(contract.stopReason ?? "");
+  const groups = db.groups.filter((g) => g.branchId === contract.branchId);
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Shartnomani tahrirlash"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Bekor qilish
+          </Button>
+          <Button
+            disabled={Boolean(endDate) && !stopReason}
+            onClick={() => {
+              updateContract(contract.id, { groupId: groupId || null, endDate: endDate || null, stopReason: stopReason || null });
+              onClose();
+            }}
+          >
+            Saqlash
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <Field label="Guruh">
+          {(id) => (
+            <Select id={id} value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Tugash sanasi" hint="Bola ketganda toʻldiriladi">
+          {(id) => <Input id={id} type="date" min={contract.startDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} />}
+        </Field>
+        {endDate && (
+          <Field label="Toʻxtatish sababi">
+            {(id) => (
+              <Select id={id} value={stopReason} onChange={(e) => setStopReason(e.target.value)}>
+                <option value="">Tanlang…</option>
+                {[...new Set([...STOP_REASONS, ...(contract.stopReason ? [contract.stopReason] : [])])].map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        )}
+      </div>
+    </Modal>
   );
 }

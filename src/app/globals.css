@@ -10,13 +10,13 @@
   --muted: #5b6474;
   --subtle: #8a93a3;
 
-  --primary: #0b7c80;
-  --primary-hover: #096a6d;
-  --primary-soft: #e3f3f3;
-  --primary-ink: #075457;
+  --primary: #0073d7;
+  --primary-hover: #0060b5;
+  --primary-soft: #e2f1fe;
+  --primary-ink: #00498c;
 
-  --accent: #f5a524;
-  --accent-soft: #fff4dc;
+  --accent: #ffaf00;
+  --accent-soft: #fff4d6;
 
   --success: #12805c;
   --success-soft: #e3f5ec;
@@ -28,7 +28,7 @@
   --info-soft: #e8eefb;
 
   /* chart series — validated with the dataviz palette checker */
-  --chart-1: #13958f;
+  --chart-1: #0274d8;
   --chart-2: #c9741f;
   --chart-grid: #eceef1;
 }

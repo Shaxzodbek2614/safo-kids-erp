@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { Plus } from "lucide-react";
-import { setTelegramReport, useDb } from "@/lib/data/store";
+import { useState, type ReactNode } from "react";
+import { Pencil, Plus } from "lucide-react";
+import { runMonthlyCharges, saveUser, setCoursePrice, setTelegramReport, useDb } from "@/lib/data/store";
 import { gradePeriods, gradeStats, lookups, THIS_YEAR, TODAY } from "@/lib/data/calc";
 import { MONTHS, money, phone, percent } from "@/lib/format";
-import { Avatar, Badge, Button, Card, Field, Input, PageHeader, Progress, Select, Table, Tabs, Td, Th } from "@/components/ui";
+import { THIS_MONTH } from "@/lib/today";
+import type { Role, User } from "@/lib/data/types";
+import { Avatar, Badge, Button, Card, Field, Input, Modal, PageHeader, Progress, Select, Table, Tabs, Td, Th } from "@/components/ui";
 
 type Tab = "branches" | "users" | "rooms" | "prices" | "days" | "discounts" | "categories" | "sources" | "telegram";
 
@@ -17,13 +19,14 @@ export default function SettingsPage() {
   const L = lookups(db);
   const [tab, setTab] = useState<Tab>("branches");
   const [branchId, setBranchId] = useState(db.branches[0].id);
+  const [editUser, setEditUser] = useState<User | "new" | null>(null);
+  const [editPrice, setEditPrice] = useState<{ month: number; price: number } | null>(null);
+  const [chargeResult, setChargeResult] = useState<string | null>(null);
 
-  const head = (title: string) => (
+  const head = (title: string, action?: ReactNode) => (
     <div className="flex items-center justify-between gap-3 border-b border-border p-4">
       <h2 className="font-bold">{title}</h2>
-      <Button size="sm" variant="secondary">
-        <Plus size={15} aria-hidden="true" /> Qoʻshish
-      </Button>
+      {action}
     </div>
   );
 
@@ -95,7 +98,12 @@ export default function SettingsPage() {
         )}
         {tab === "users" && (
           <>
-            {head("Foydalanuvchilar")}
+            {head(
+              "Foydalanuvchilar",
+              <Button size="sm" variant="secondary" onClick={() => setEditUser("new")}>
+                <Plus size={15} aria-hidden="true" /> Qoʻshish
+              </Button>,
+            )}
             <Table>
               <thead>
                 <tr>
@@ -105,6 +113,7 @@ export default function SettingsPage() {
                   <Th>Telefon</Th>
                   <Th>Email</Th>
                   <Th right>KPI</Th>
+                  <Th />
                 </tr>
               </thead>
               <tbody>
@@ -123,6 +132,11 @@ export default function SettingsPage() {
                     <Td className="num">{phone(u.phone)}</Td>
                     <Td className="text-muted">{u.email ?? "Tizimga kirmaydi"}</Td>
                     <Td right>{u.kpi ? percent(u.kpi) : "—"}</Td>
+                    <Td className="text-right">
+                      <Button size="sm" variant="ghost" aria-label={`${u.fullName}ni tahrirlash`} onClick={() => setEditUser(u)}>
+                        <Pencil size={15} aria-hidden="true" />
+                      </Button>
+                    </Td>
                   </tr>
                 ))}
               </tbody>
@@ -160,7 +174,22 @@ export default function SettingsPage() {
         )}
         {(tab === "prices" || tab === "days") && (
           <>
-            {head(tab === "prices" ? `Oylik narx, ${THIS_YEAR}` : `Oydagi dars kunlari, ${THIS_YEAR}`)}
+            {head(
+              tab === "prices" ? `Oylik narx, ${THIS_YEAR}` : `Oydagi dars kunlari, ${THIS_YEAR}`,
+              tab === "prices" && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={async () => {
+                    const r = await runMonthlyCharges();
+                    if (r) setChargeResult(`${MONTHS[THIS_MONTH - 1]}: ${r.created} ta hisoblanma yaratildi${r.branchesWithoutPrice.length ? `, ${r.branchesWithoutPrice.length} ta filialda narx yoʻq` : ""}`);
+                  }}
+                >
+                  Shu oy hisoblanmalarini yaratish
+                </Button>
+              ),
+            )}
+            {chargeResult && tab === "prices" && <p className="border-b border-border bg-success-soft px-4 py-2 text-sm text-success">{chargeResult}</p>}
             {branchFilter}
             <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 lg:grid-cols-6">
               {MONTHS.map((m, i) => {
@@ -169,10 +198,10 @@ export default function SettingsPage() {
                     ? db.coursePrices.find((p) => p.branchId === branchId && p.year === THIS_YEAR && p.month === i + 1)?.price
                     : db.lessonDays.find((p) => p.branchId === branchId && p.year === THIS_YEAR && p.month === i + 1)?.days;
                 return (
-                  <div key={m} className="rounded-xl border border-border p-3">
-                    <p className="text-xs font-semibold text-muted">{m}</p>
-                    <p className="num mt-1 font-extrabold">{v === undefined ? "—" : tab === "prices" ? money(v) : `${v} kun`}</p>
-                  </div>
+                  <button key={m} type="button" disabled={tab !== "prices"} onClick={() => setEditPrice({ month: i + 1, price: v ?? 0 })} className="rounded-xl border border-border p-3 text-left enabled:hover:border-primary">
+                    <span className="block text-xs font-semibold text-muted">{m}</span>
+                    <span className="num mt-1 block font-extrabold">{v === undefined ? "—" : tab === "prices" ? money(v) : `${v} kun`}</span>
+                  </button>
                 );
               })}
             </div>
@@ -252,6 +281,8 @@ export default function SettingsPage() {
           </>
         )}
       </Card>
+      {editUser && <UserForm key={editUser === "new" ? "new" : editUser.id} user={editUser === "new" ? null : editUser} onClose={() => setEditUser(null)} />}
+      {editPrice && <PriceForm branchId={branchId} {...editPrice} onClose={() => setEditPrice(null)} />}
     </>
   );
 }
@@ -330,5 +361,101 @@ function TelegramReport() {
         </div>
       </div>
     </div>
+  );
+}
+
+const ROLES: Role[] = ["Admin", "Bosh menejer", "Filial menejeri", "Administrator+Hisobchi", "Hisobchi", "Administrator", "Aloqa operatori", "Metodist", "Ustoz", "Yordamchi", "Ustoz+Yordamchi", "Boshqa"];
+
+function UserForm({ user, onClose }: { user: User | null; onClose: () => void }) {
+  const { db } = useDb();
+  const [f, setF] = useState({ fullName: user?.fullName ?? "", role: user?.role ?? "Ustoz", phone: user?.phone ?? "", email: user?.email ?? "", password: "" });
+  const [branchIds, setBranchIds] = useState(user?.branchIds ?? []);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={user ? "Xodimni tahrirlash" : "Yangi xodim"}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Bekor qilish
+          </Button>
+          <Button
+            disabled={!f.fullName.trim() || (f.password.length > 0 && f.password.length < 8)}
+            onClick={() => {
+              saveUser({ id: user?.id ?? null, ...f, branchIds });
+              onClose();
+            }}
+          >
+            Saqlash
+          </Button>
+        </>
+      }
+    >
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="Toʻliq ism" className="sm:col-span-2">
+          {(id) => <Input id={id} value={f.fullName} onChange={set("fullName")} />}
+        </Field>
+        <Field label="Lavozim">
+          {(id) => (
+            <Select id={id} value={f.role} onChange={set("role")}>
+              {ROLES.map((r) => (
+                <option key={r}>{r}</option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Telefon (login)" hint="9 ta raqam">
+          {(id) => <Input id={id} inputMode="numeric" value={f.phone} onChange={set("phone")} />}
+        </Field>
+        <Field label="Email (login)">{(id) => <Input id={id} type="email" value={f.email} onChange={set("email")} />}</Field>
+        <Field label="Yangi parol" hint={user ? "Oʻzgartirmaslik uchun boʻsh qoldiring" : "Kamida 8 belgi"}>
+          {(id) => <Input id={id} type="password" autoComplete="new-password" value={f.password} onChange={set("password")} />}
+        </Field>
+        <fieldset className="sm:col-span-2">
+          <legend className="mb-1.5 text-[13px] font-semibold">Filiallar</legend>
+          <div className="flex flex-wrap gap-2">
+            {db.branches.map((b) => {
+              const on = branchIds.includes(b.id);
+              return (
+                <button key={b.id} type="button" aria-pressed={on} onClick={() => setBranchIds(on ? branchIds.filter((x) => x !== b.id) : [...branchIds, b.id])} className={`h-10 rounded-lg border px-3 text-sm font-semibold ${on ? "border-primary bg-primary-soft text-primary-ink" : "border-border-strong text-muted"}`}>
+                  {b.name}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      </div>
+    </Modal>
+  );
+}
+
+function PriceForm({ branchId, month, price, onClose }: { branchId: string; month: number; price: number; onClose: () => void }) {
+  const [value, setValue] = useState(price ? String(price) : "");
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Oylik narx: ${MONTHS[month - 1]} ${THIS_YEAR}`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Bekor qilish
+          </Button>
+          <Button
+            disabled={!Number(value)}
+            onClick={() => {
+              setCoursePrice(branchId, THIS_YEAR, month, Number(value));
+              onClose();
+            }}
+          >
+            Saqlash
+          </Button>
+        </>
+      }
+    >
+      <Field label="Narx (soʻm)">{(id) => <Input id={id} inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ""))} />}</Field>
+    </Modal>
   );
 }
