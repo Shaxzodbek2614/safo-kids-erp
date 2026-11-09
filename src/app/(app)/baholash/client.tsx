@@ -139,32 +139,31 @@ export default function GradesPage() {
         <SessionPicker groupId={g.id} day={day} onGroup={setGroupId} onDay={setDay} />
       </Card>
       <GroupResults groupId={g.id} groupName={g.name} day={day} />
+      {/* On a phone each child is a block: name, then both rows of buttons side by side. */}
       <Card className="mb-6">
-        <Table>
-          <thead>
-            <tr>
-              <Th>Tarbiyalanuvchi</Th>
-              <Th>Sheʼr</Th>
-              <Th>Odat</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {roster.map((c) => {
-              const gr = byContract.get(c.id);
-              return (
-                <tr key={c.id}>
-                  <Td className="font-semibold">{studentName(L, c.studentId)}</Td>
-                  <Td>
-                    <Toggle contractId={c.id} field="poem" current={gr?.poem} />
-                  </Td>
-                  <Td>
-                    <Toggle contractId={c.id} field="habit" current={gr?.habit} />
-                  </Td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </Table>
+        <div className="hidden grid-cols-[1fr_auto_auto] gap-6 border-b border-border px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted sm:grid">
+          <span>Tarbiyalanuvchi</span>
+          <span className="w-[8.25rem]">Sheʼr</span>
+          <span className="w-[8.25rem]">Odat</span>
+        </div>
+        <ul>
+          {roster.map((c) => {
+            const gr = byContract.get(c.id);
+            return (
+              <li key={c.id} className="grid grid-cols-2 gap-x-4 gap-y-2 border-b border-border px-4 py-3 last:border-b-0 sm:grid-cols-[1fr_auto_auto] sm:items-center sm:gap-6">
+                <span className="col-span-2 font-semibold sm:col-span-1">{studentName(L, c.studentId)}</span>
+                <div>
+                  <span className="mb-1 block text-xs text-muted sm:hidden">Sheʼr</span>
+                  <Toggle contractId={c.id} field="poem" current={gr?.poem} />
+                </div>
+                <div>
+                  <span className="mb-1 block text-xs text-muted sm:hidden">Odat</span>
+                  <Toggle contractId={c.id} field="habit" current={gr?.habit} />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       </Card>
       {session.role !== "Ustoz" && (
         <Card>

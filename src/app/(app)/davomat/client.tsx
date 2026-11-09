@@ -116,7 +116,7 @@ export default function AttendancePage() {
                       <Avatar name={user.fullName} />
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-2">
-                          <span className="truncate font-semibold">{user.fullName}</span>
+                          <span className="font-semibold leading-snug break-words">{user.fullName}</span>
                           <Badge tone={title === "Ustoz" ? "primary" : "info"}>{title}</Badge>
                         </span>
                         <span className="block text-xs text-muted">
@@ -141,7 +141,7 @@ export default function AttendancePage() {
                   <li key={c.id} className="flex items-center gap-3 px-4 py-3 sm:px-5">
                     <Avatar name={name} />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">{name}</span>
+                      <span className="block font-semibold leading-snug break-words">{name}</span>
                       <span className="block text-xs text-muted">{m === "1" ? "Keldi" : m === "X" ? "Kelmadi" : "Belgilanmagan"}</span>
                     </span>
                     <MarkButtons label={`${name} davomati`} value={m} onChange={(v) => markAttendance(g.id, c.id, day, v)} />
