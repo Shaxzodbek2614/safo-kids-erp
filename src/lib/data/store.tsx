@@ -86,6 +86,13 @@ export const updateContract = (id: string, p: Parameters<typeof api.updateContra
 export const saveUser = (p: Parameters<typeof api.saveUser>[0]) => run(api.saveUser(p));
 export const setCoursePrice = (branchId: string, year: number, month: number, price: number) => run(api.setCoursePrice(branchId, year, month, price));
 export const runMonthlyCharges = () => run(api.runMonthlyCharges());
+export const saveBranch = (p: Parameters<typeof api.saveBranch>[0]) => run(api.saveBranch(p));
+export const saveRoom = (p: Parameters<typeof api.saveRoom>[0]) => run(api.saveRoom(p));
+export const saveGroup = (p: Parameters<typeof api.saveGroup>[0]) => run(api.saveGroup(p));
+export const saveLeadSource = (p: Parameters<typeof api.saveLeadSource>[0]) => run(api.saveLeadSource(p));
+export const saveDiscountType = (p: Parameters<typeof api.saveDiscountType>[0]) => run(api.saveDiscountType(p));
+export const saveExpenseCategory = (p: Parameters<typeof api.saveExpenseCategory>[0]) => run(api.saveExpenseCategory(p));
+export const setLessonDays = (branchId: string, year: number, month: number, days: number) => run(api.setLessonDays(branchId, year, month, days));
 export const setTelegramReport = (value: TelegramReport) => run(api.setTelegramReport(value));
 
 export async function uploadLeadCertificate(leadId: string, file: File): Promise<FileRef | undefined> {

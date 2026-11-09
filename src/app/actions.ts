@@ -9,7 +9,7 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db, schema as s } from "@/db";
 import { canEditPayments, canMarkStaff, canSeeExternalFlow, canSeeInternalFlow, canSetSalaryRates, paymentCashTypes } from "@/lib/data/permissions";
-import { LEAD_STATUSES, type ActionResult, type FileRef, type LeadStatus, type Role, type TelegramReport } from "@/lib/data/types";
+import { LEAD_STATUSES, ROLES, STATUSES, type ActionResult, type FileRef, type LeadStatus, type Role, type TelegramReport } from "@/lib/data/types";
 import { createMonthlyCharges } from "@/lib/server/charges";
 import { allowedBranches, allowedGroupIds, seesAll } from "@/lib/server/load";
 import { hashPassword } from "@/lib/server/password";
@@ -402,11 +402,137 @@ export async function setCoursePrice(branchId: string, year: number, month: numb
   return act(async (u) => {
     if (!seesAll(u)) deny();
     const value = money(price);
+    whole(month, 1, 12, "Oy");
+    whole(year, 2020, 2100, "Yil");
     await db
       .insert(s.coursePrices)
       .values({ id: newId(), branchId, year, month, price: value })
       .onConflictDoUpdate({ target: [s.coursePrices.branchId, s.coursePrices.year, s.coursePrices.month], set: { price: value } });
     await log("course_prices", `${branchId}:${year}-${month}`, "set", null, { price: value }, u);
+  });
+}
+
+// ── Reference data (Sozlamalar), Admin and Bosh menejer only ─────────────
+const status = (v: string) => (STATUSES.includes(v as never) ? v : deny("Status notoʻgʻri"));
+const whole = (v: unknown, min: number, max: number, what: string) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= min && n <= max ? n : deny(`${what} notoʻgʻri`);
+};
+async function settingsWrite<T>(table: string, id: string | null, fn: (id: string) => Promise<T>, u: SessionUser, after: unknown) {
+  const rowId = id ?? newId();
+  const out = await fn(rowId);
+  await log(table, rowId, id ? "update" : "insert", null, after, u);
+  return out;
+}
+const isUnique = (e: unknown) => (e as { code?: string })?.code === "23505";
+
+export async function saveBranch(p: { id: string | null; name: string; accountId: string | null; status: string }) {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    const name = clean(p.name) ?? deny("Nomi kerak");
+    const values = { name, accountId: p.accountId || null, status: status(p.status) };
+    if (values.accountId && !(await db.select({ id: s.accounts.id }).from(s.accounts).where(eq(s.accounts.id, values.accountId))).length) deny("Hisob topilmadi");
+    await settingsWrite("branches", p.id, async (id) => {
+      try {
+        if (p.id) await db.update(s.branches).set(values).where(eq(s.branches.id, id));
+        else await db.insert(s.branches).values({ id, ...values });
+      } catch (e) {
+        if (isUnique(e)) deny("Bu nomli filial bor");
+        throw e;
+      }
+    }, u, values);
+  });
+}
+
+export async function saveRoom(p: { id: string | null; branchId: string; name: string; capacity: number; status: string }) {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    const values = { branchId: p.branchId, name: clean(p.name) ?? deny("Nomi kerak"), capacity: whole(p.capacity, 0, 500, "Sigʻim"), status: status(p.status) };
+    if (!(await db.select({ id: s.branches.id }).from(s.branches).where(eq(s.branches.id, values.branchId))).length) deny("Filial topilmadi");
+    await settingsWrite("rooms", p.id, async (id) => {
+      if (p.id) await db.update(s.rooms).set(values).where(eq(s.rooms.id, id));
+      else await db.insert(s.rooms).values({ id, ...values });
+    }, u, values);
+  });
+}
+
+export async function saveGroup(p: { id: string | null; branchId: string; name: string; number: number; teacherId: string | null; supporterId: string | null; roomId: string | null; status: string }) {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    const values = {
+      branchId: p.branchId,
+      name: clean(p.name) ?? deny("Nomi kerak"),
+      number: whole(p.number || 0, 0, 10_000, "Raqam"),
+      teacherId: p.teacherId || null,
+      supporterId: p.supporterId || null,
+      roomId: p.roomId || null,
+      status: status(p.status),
+    };
+    if (!(await db.select({ id: s.branches.id }).from(s.branches).where(eq(s.branches.id, values.branchId))).length) deny("Filial topilmadi");
+    if (values.roomId) {
+      const [r] = await db.select().from(s.rooms).where(eq(s.rooms.id, values.roomId));
+      if (!r || r.branchId !== values.branchId) deny("Xona shu filialda emas");
+    }
+    const people = [values.teacherId, values.supporterId].filter((x): x is string => Boolean(x));
+    if (people.length && (await db.select({ id: s.users.id }).from(s.users).where(inArray(s.users.id, people))).length !== new Set(people).size) deny("Xodim topilmadi");
+    await settingsWrite("groups", p.id, async (id) => {
+      if (p.id) await db.update(s.groups).set(values).where(eq(s.groups.id, id));
+      else await db.insert(s.groups).values({ id, ...values });
+    }, u, values);
+  });
+}
+
+export async function saveLeadSource(p: { id: string | null; name: string }) {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    const values = { name: clean(p.name) ?? deny("Nomi kerak") };
+    await settingsWrite("lead_sources", p.id, async (id) => {
+      if (p.id) await db.update(s.leadSources).set(values).where(eq(s.leadSources.id, id));
+      else await db.insert(s.leadSources).values({ id, ...values });
+    }, u, values);
+  });
+}
+
+export async function saveDiscountType(p: { id: string | null; name: string; maxAmount: number }) {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    const values = { name: clean(p.name) ?? deny("Nomi kerak"), maxAmount: money(p.maxAmount) };
+    await settingsWrite("discount_types", p.id, async (id) => {
+      try {
+        if (p.id) await db.update(s.discountTypes).set(values).where(eq(s.discountTypes.id, id));
+        else await db.insert(s.discountTypes).values({ id, ...values });
+      } catch (e) {
+        if (isUnique(e)) deny("Bu nomli chegirma bor");
+        throw e;
+      }
+    }, u, values);
+  });
+}
+
+export async function saveExpenseCategory(p: { id: string | null; name: string; allowedRoles: string[] }) {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    const allowedRoles = [...new Set(p.allowedRoles)];
+    if (allowedRoles.some((r) => !ROLES.includes(r as Role))) deny("Rol notoʻgʻri");
+    const values = { name: clean(p.name) ?? deny("Nomi kerak"), allowedRoles };
+    await settingsWrite("expense_categories", p.id, async (id) => {
+      if (p.id) await db.update(s.expenseCategories).set(values).where(eq(s.expenseCategories.id, id));
+      else await db.insert(s.expenseCategories).values({ id, ...values });
+    }, u, values);
+  });
+}
+
+export async function setLessonDays(branchId: string, year: number, month: number, days: number) {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    const value = whole(days, 0, 31, "Kunlar soni");
+    whole(month, 1, 12, "Oy");
+    whole(year, 2020, 2100, "Yil");
+    await db
+      .insert(s.lessonDays)
+      .values({ id: newId(), branchId, year, month, days: value })
+      .onConflictDoUpdate({ target: [s.lessonDays.branchId, s.lessonDays.year, s.lessonDays.month], set: { days: value } });
+    await log("lesson_days", `${branchId}:${year}-${month}`, "set", null, { days: value }, u);
   });
 }
 

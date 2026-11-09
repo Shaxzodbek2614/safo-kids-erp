@@ -2,14 +2,23 @@
 
 import { useState, type ReactNode } from "react";
 import { Pencil, Plus } from "lucide-react";
-import { runMonthlyCharges, saveUser, setCoursePrice, setTelegramReport, useDb } from "@/lib/data/store";
+import { runMonthlyCharges, saveBranch, saveDiscountType, saveExpenseCategory, saveGroup, saveLeadSource, saveRoom, saveUser, setCoursePrice, setLessonDays, setTelegramReport, useDb } from "@/lib/data/store";
 import { gradePeriods, gradeStats, lookups, THIS_YEAR, TODAY } from "@/lib/data/calc";
 import { MONTHS, money, phone, percent } from "@/lib/format";
 import { THIS_MONTH } from "@/lib/today";
-import type { Role, User } from "@/lib/data/types";
+import { ROLES, STATUSES, type Branch, type DiscountType, type ExpenseCategory, type Group, type LeadSource, type Room, type User } from "@/lib/data/types";
 import { Avatar, Badge, Button, Card, Field, Input, Modal, PageHeader, Progress, Select, Table, Tabs, Td, Th } from "@/components/ui";
 
-type Tab = "branches" | "users" | "rooms" | "prices" | "days" | "discounts" | "categories" | "sources" | "telegram";
+type Tab = "branches" | "users" | "rooms" | "groups" | "prices" | "days" | "discounts" | "categories" | "sources" | "telegram";
+
+/** What the edit dialog is open for; a null row means a new one. */
+type Edit =
+  | { kind: "branch"; row: Branch | null }
+  | { kind: "room"; row: Room | null }
+  | { kind: "group"; row: Group | null }
+  | { kind: "source"; row: LeadSource | null }
+  | { kind: "discount"; row: DiscountType | null }
+  | { kind: "category"; row: ExpenseCategory | null };
 
 const WEEKDAYS = ["Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba", "Yakshanba"];
 const RECIPIENTS = ["Metodist", "Bosh menejer", "Guruh ustozi"];
@@ -21,6 +30,8 @@ export default function SettingsPage() {
   const [branchId, setBranchId] = useState(db.branches[0].id);
   const [editUser, setEditUser] = useState<User | "new" | null>(null);
   const [editPrice, setEditPrice] = useState<{ month: number; price: number } | null>(null);
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const [year, setYear] = useState(THIS_YEAR);
   const [chargeResult, setChargeResult] = useState<string | null>(null);
 
   const head = (title: string, action?: ReactNode) => (
@@ -29,6 +40,18 @@ export default function SettingsPage() {
       {action}
     </div>
   );
+
+  const addButton = (onClick: () => void) => (
+    <Button size="sm" variant="secondary" onClick={onClick}>
+      <Plus size={15} aria-hidden="true" /> Qoʻshish
+    </Button>
+  );
+  const editButton = (label: string, onClick: () => void) => (
+    <Button size="sm" variant="ghost" aria-label={`${label}ni tahrirlash`} onClick={onClick}>
+      <Pencil size={15} aria-hidden="true" />
+    </Button>
+  );
+  const statusBadge = (v: string) => <Badge tone={v === "Faol" ? "success" : "neutral"}>{v}</Badge>;
 
   const branchFilter = (
     <div className="flex flex-wrap gap-2 border-b border-border p-4">
@@ -57,6 +80,7 @@ export default function SettingsPage() {
           { value: "branches", label: "Filiallar", count: db.branches.length },
           { value: "users", label: "Foydalanuvchilar", count: db.users.length },
           { value: "rooms", label: "Xonalar", count: db.rooms.length },
+          { value: "groups", label: "Guruhlar", count: db.groups.length },
           { value: "prices", label: "Oylik narx" },
           { value: "days", label: "Dars kunlari" },
           { value: "discounts", label: "Chegirma turlari", count: db.discountTypes.length },
@@ -69,7 +93,7 @@ export default function SettingsPage() {
         {tab === "telegram" && <TelegramReport />}
         {tab === "branches" && (
           <>
-            {head("Filiallar")}
+            {head("Filiallar", addButton(() => setEdit({ kind: "branch", row: null })))}
             <Table>
               <thead>
                 <tr>
@@ -78,6 +102,7 @@ export default function SettingsPage() {
                   <Th right>Guruhlar</Th>
                   <Th right>Xonalar</Th>
                   <Th>Status</Th>
+                  <Th />
                 </tr>
               </thead>
               <tbody>
@@ -87,9 +112,8 @@ export default function SettingsPage() {
                     <Td>{L.account.get(b.accountId)?.name}</Td>
                     <Td right>{db.groups.filter((g) => g.branchId === b.id).length}</Td>
                     <Td right>{db.rooms.filter((r) => r.branchId === b.id).length}</Td>
-                    <Td>
-                      <Badge tone="success">{b.status}</Badge>
-                    </Td>
+                    <Td>{statusBadge(b.status)}</Td>
+                    <Td className="text-right">{editButton(b.name, () => setEdit({ kind: "branch", row: b }))}</Td>
                   </tr>
                 ))}
               </tbody>
@@ -145,7 +169,7 @@ export default function SettingsPage() {
         )}
         {tab === "rooms" && (
           <>
-            {head("Xonalar")}
+            {head("Xonalar", addButton(() => setEdit({ kind: "room", row: null })))}
             <Table>
               <thead>
                 <tr>
@@ -154,6 +178,7 @@ export default function SettingsPage() {
                   <Th right>Sigʻimi</Th>
                   <Th>Biriktirilgan guruh</Th>
                   <Th>Status</Th>
+                  <Th />
                 </tr>
               </thead>
               <tbody>
@@ -163,11 +188,43 @@ export default function SettingsPage() {
                     <Td className="font-semibold">{r.name}</Td>
                     <Td right>{r.capacity}</Td>
                     <Td>{db.groups.find((g) => g.roomId === r.id)?.name ?? <span className="text-muted">Boʻsh</span>}</Td>
-                    <Td>
-                      <Badge tone="success">{r.status}</Badge>
-                    </Td>
+                    <Td>{statusBadge(r.status)}</Td>
+                    <Td className="text-right">{editButton(r.name, () => setEdit({ kind: "room", row: r }))}</Td>
                   </tr>
                 ))}
+              </tbody>
+            </Table>
+          </>
+        )}
+        {tab === "groups" && (
+          <>
+            {head("Guruhlar", addButton(() => setEdit({ kind: "group", row: null })))}
+            <Table>
+              <thead>
+                <tr>
+                  <Th>Filial</Th>
+                  <Th>Guruh</Th>
+                  <Th>Ustoz</Th>
+                  <Th>Yordamchi</Th>
+                  <Th>Xona</Th>
+                  <Th>Status</Th>
+                  <Th />
+                </tr>
+              </thead>
+              <tbody>
+                {[...db.groups]
+                  .sort((a, b) => (L.branch.get(a.branchId)?.name ?? "").localeCompare(L.branch.get(b.branchId)?.name ?? "") || a.name.localeCompare(b.name))
+                  .map((g) => (
+                    <tr key={g.id}>
+                      <Td>{L.branch.get(g.branchId)?.name}</Td>
+                      <Td className="font-semibold">{g.name}</Td>
+                      <Td>{L.user.get(g.teacherId)?.fullName ?? <span className="text-muted">—</span>}</Td>
+                      <Td>{L.user.get(g.supporterId)?.fullName ?? <span className="text-muted">—</span>}</Td>
+                      <Td>{L.room.get(g.roomId)?.name ?? <span className="text-muted">—</span>}</Td>
+                      <Td>{statusBadge(g.status)}</Td>
+                      <Td className="text-right">{editButton(g.name, () => setEdit({ kind: "group", row: g }))}</Td>
+                    </tr>
+                  ))}
               </tbody>
             </Table>
           </>
@@ -175,8 +232,17 @@ export default function SettingsPage() {
         {(tab === "prices" || tab === "days") && (
           <>
             {head(
-              tab === "prices" ? `Oylik narx, ${THIS_YEAR}` : `Oydagi dars kunlari, ${THIS_YEAR}`,
-              tab === "prices" && (
+              tab === "prices" ? `Oylik narx, ${year}` : `Oydagi dars kunlari, ${year}`,
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="year" className="sr-only">
+                  Yil
+                </label>
+                <Select id="year" value={year} onChange={(e) => setYear(Number(e.target.value))} className="w-28">
+                  {[THIS_YEAR - 1, THIS_YEAR, THIS_YEAR + 1].map((y) => (
+                    <option key={y}>{y}</option>
+                  ))}
+                </Select>
+                {tab === "prices" && (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -187,7 +253,8 @@ export default function SettingsPage() {
                 >
                   Shu oy hisoblanmalarini yaratish
                 </Button>
-              ),
+                )}
+              </div>,
             )}
             {chargeResult && tab === "prices" && <p className="border-b border-border bg-success-soft px-4 py-2 text-sm text-success">{chargeResult}</p>}
             {branchFilter}
@@ -195,10 +262,10 @@ export default function SettingsPage() {
               {MONTHS.map((m, i) => {
                 const v =
                   tab === "prices"
-                    ? db.coursePrices.find((p) => p.branchId === branchId && p.year === THIS_YEAR && p.month === i + 1)?.price
-                    : db.lessonDays.find((p) => p.branchId === branchId && p.year === THIS_YEAR && p.month === i + 1)?.days;
+                    ? db.coursePrices.find((p) => p.branchId === branchId && p.year === year && p.month === i + 1)?.price
+                    : db.lessonDays.find((p) => p.branchId === branchId && p.year === year && p.month === i + 1)?.days;
                 return (
-                  <button key={m} type="button" disabled={tab !== "prices"} onClick={() => setEditPrice({ month: i + 1, price: v ?? 0 })} className="rounded-xl border border-border p-3 text-left enabled:hover:border-primary">
+                  <button key={m} type="button" onClick={() => setEditPrice({ month: i + 1, price: v ?? 0 })} className="rounded-xl border border-border p-3 text-left hover:border-primary">
                     <span className="block text-xs font-semibold text-muted">{m}</span>
                     <span className="num mt-1 block font-extrabold">{v === undefined ? "—" : tab === "prices" ? money(v) : `${v} kun`}</span>
                   </button>
@@ -209,12 +276,13 @@ export default function SettingsPage() {
         )}
         {tab === "discounts" && (
           <>
-            {head("Chegirma turlari")}
+            {head("Chegirma turlari", addButton(() => setEdit({ kind: "discount", row: null })))}
             <Table>
               <thead>
                 <tr>
                   <Th>Nomi</Th>
                   <Th right>Eng koʻp miqdori</Th>
+                  <Th />
                 </tr>
               </thead>
               <tbody>
@@ -222,6 +290,7 @@ export default function SettingsPage() {
                   <tr key={d.id}>
                     <Td className="font-semibold">{d.name}</Td>
                     <Td right>{money(d.maxAmount)}</Td>
+                    <Td className="text-right">{editButton(d.name, () => setEdit({ kind: "discount", row: d }))}</Td>
                   </tr>
                 ))}
               </tbody>
@@ -230,21 +299,21 @@ export default function SettingsPage() {
         )}
         {tab === "categories" && (
           <>
-            {head("Xarajat kategoriyalari")}
+            {head("Xarajat kategoriyalari", addButton(() => setEdit({ kind: "category", row: null })))}
             <Table>
               <thead>
                 <tr>
                   <Th>Nomi</Th>
-                  <Th>Turi</Th>
+                  <Th>Kim kirita oladi</Th>
+                  <Th />
                 </tr>
               </thead>
               <tbody>
                 {db.expenseCategories.map((c) => (
                   <tr key={c.id}>
                     <Td className="font-semibold">{c.name}</Td>
-                    <Td>
-                      <Badge tone={c.kind === "Xarajat" ? "neutral" : "info"}>{c.kind}</Badge>
-                    </Td>
+                    <Td className="text-muted">{c.allowedRoles.length ? c.allowedRoles.join(", ") : "Hech kim"}</Td>
+                    <Td className="text-right">{editButton(c.name, () => setEdit({ kind: "category", row: c }))}</Td>
                   </tr>
                 ))}
               </tbody>
@@ -253,13 +322,14 @@ export default function SettingsPage() {
         )}
         {tab === "sources" && (
           <>
-            {head("Lid manbalari")}
+            {head("Lid manbalari", addButton(() => setEdit({ kind: "source", row: null })))}
             <Table>
               <thead>
                 <tr>
                   <Th>Nomi</Th>
                   <Th right>Lidlar</Th>
                   <Th right>Shartnomaga aylangan</Th>
+                  <Th />
                 </tr>
               </thead>
               <tbody>
@@ -273,6 +343,7 @@ export default function SettingsPage() {
                       <Td right>
                         {won} ({percent(ls.length ? won / ls.length : 0)})
                       </Td>
+                      <Td className="text-right">{editButton(s.name, () => setEdit({ kind: "source", row: s }))}</Td>
                     </tr>
                   );
                 })}
@@ -282,7 +353,8 @@ export default function SettingsPage() {
         )}
       </Card>
       {editUser && <UserForm key={editUser === "new" ? "new" : editUser.id} user={editUser === "new" ? null : editUser} onClose={() => setEditUser(null)} />}
-      {editPrice && <PriceForm branchId={branchId} {...editPrice} onClose={() => setEditPrice(null)} />}
+      {editPrice && <NumberForm kind={tab === "days" ? "days" : "price"} branchId={branchId} year={year} month={editPrice.month} value={editPrice.price} onClose={() => setEditPrice(null)} />}
+      {edit && <EditForm key={`${edit.kind}:${edit.row?.id ?? "new"}`} edit={edit} onClose={() => setEdit(null)} />}
     </>
   );
 }
@@ -364,8 +436,6 @@ function TelegramReport() {
   );
 }
 
-const ROLES: Role[] = ["Admin", "Bosh menejer", "Filial menejeri", "Administrator+Hisobchi", "Hisobchi", "Administrator", "Aloqa operatori", "Metodist", "Ustoz", "Yordamchi", "Ustoz+Yordamchi", "Boshqa"];
-
 function UserForm({ user, onClose }: { user: User | null; onClose: () => void }) {
   const { db } = useDb();
   const [f, setF] = useState({ fullName: user?.fullName ?? "", role: user?.role ?? "Ustoz", phone: user?.phone ?? "", email: user?.email ?? "", password: "" });
@@ -431,22 +501,27 @@ function UserForm({ user, onClose }: { user: User | null; onClose: () => void })
   );
 }
 
-function PriceForm({ branchId, month, price, onClose }: { branchId: string; month: number; price: number; onClose: () => void }) {
-  const [value, setValue] = useState(price ? String(price) : "");
+function NumberForm({ kind, branchId, year, month, value: initial, onClose }: { kind: "price" | "days"; branchId: string; year: number; month: number; value: number; onClose: () => void }) {
+  const { db } = useDb();
+  const [value, setValue] = useState(initial ? String(initial) : "");
+  const n = Number(value);
+  const ok = kind === "price" ? n > 0 : value !== "" && n >= 0 && n <= 31;
+  const branch = db.branches.find((b) => b.id === branchId)?.name;
   return (
     <Modal
       open
       onClose={onClose}
-      title={`Oylik narx: ${MONTHS[month - 1]} ${THIS_YEAR}`}
+      title={`${kind === "price" ? "Oylik narx" : "Dars kunlari"}: ${MONTHS[month - 1]} ${year}`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             Bekor qilish
           </Button>
           <Button
-            disabled={!Number(value)}
+            disabled={!ok}
             onClick={() => {
-              setCoursePrice(branchId, THIS_YEAR, month, Number(value));
+              if (kind === "price") setCoursePrice(branchId, year, month, n);
+              else setLessonDays(branchId, year, month, n);
               onClose();
             }}
           >
@@ -455,7 +530,187 @@ function PriceForm({ branchId, month, price, onClose }: { branchId: string; mont
         </>
       }
     >
-      <Field label="Narx (soʻm)">{(id) => <Input id={id} inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ""))} />}</Field>
+      <Field label={kind === "price" ? "Narx (soʻm)" : "Kunlar soni"} hint={branch}>
+        {(id) => <Input id={id} inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ""))} />}
+      </Field>
+    </Modal>
+  );
+}
+
+const TITLES: Record<Edit["kind"], string> = { branch: "filial", room: "xona", group: "guruh", source: "lid manbasi", discount: "chegirma turi", category: "xarajat kategoriyasi" };
+
+/** One dialog for every reference table; the server checks and saves. */
+function EditForm({ edit, onClose }: { edit: Edit; onClose: () => void }) {
+  const { db } = useDb();
+  const r = edit.row as Partial<Branch & Room & Group & DiscountType & ExpenseCategory> | null;
+  const [f, setF] = useState({
+    name: r?.name ?? "",
+    status: r?.status ?? "Faol",
+    accountId: r?.accountId ?? "",
+    branchId: r?.branchId ?? db.branches[0]?.id ?? "",
+    capacity: r?.capacity !== undefined ? String(r.capacity) : "",
+    teacherId: r?.teacherId ?? "",
+    supporterId: r?.supporterId ?? "",
+    roomId: r?.roomId ?? "",
+    maxAmount: r?.maxAmount ? String(r.maxAmount) : "",
+  });
+  const [roles, setRoles] = useState<string[]>(r?.allowedRoles ?? []);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const digits = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value.replace(/\D/g, "") });
+  const id = edit.row?.id ?? null;
+
+  const staff = (pick: (role: string) => boolean, current: string) => db.users.filter((u) => pick(u.role) || u.id === current).sort((a, b) => a.fullName.localeCompare(b.fullName));
+  const teachers = staff((x) => x.includes("Ustoz") || x === "Metodist", f.teacherId);
+  const supporters = staff((x) => x.includes("Yordamchi"), f.supporterId);
+  const rooms = db.rooms.filter((x) => x.branchId === f.branchId);
+
+  const valid = f.name.trim() !== "" && (edit.kind !== "discount" || Number(f.maxAmount) > 0) && (edit.kind !== "room" || f.capacity !== "");
+
+  const save = () => {
+    const name = f.name.trim();
+    if (edit.kind === "branch") saveBranch({ id, name, accountId: f.accountId || null, status: f.status });
+    if (edit.kind === "room") saveRoom({ id, branchId: f.branchId, name, capacity: Number(f.capacity), status: f.status });
+    if (edit.kind === "group") saveGroup({ id, branchId: f.branchId, name, number: (edit.row as Group | null)?.number ?? 0, teacherId: f.teacherId || null, supporterId: f.supporterId || null, roomId: f.roomId || null, status: f.status });
+    if (edit.kind === "source") saveLeadSource({ id, name });
+    if (edit.kind === "discount") saveDiscountType({ id, name, maxAmount: Number(f.maxAmount) });
+    if (edit.kind === "category") saveExpenseCategory({ id, name, allowedRoles: roles });
+    onClose();
+  };
+
+  const statusField = (
+    <Field label="Status">
+      {(fid) => (
+        <Select id={fid} value={f.status} onChange={set("status")}>
+          {STATUSES.map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </Select>
+      )}
+    </Field>
+  );
+  const branchField = (
+    <Field label="Filial">
+      {(fid) => (
+        <Select id={fid} value={f.branchId} onChange={(e) => setF({ ...f, branchId: e.target.value, roomId: "" })} disabled={edit.kind === "group" && Boolean(edit.row)}>
+          {db.branches.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </Select>
+      )}
+    </Field>
+  );
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`${edit.row ? "Tahrirlash" : "Yangi"}: ${TITLES[edit.kind]}`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Bekor qilish
+          </Button>
+          <Button disabled={!valid} onClick={save}>
+            Saqlash
+          </Button>
+        </>
+      }
+    >
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="Nomi" className="sm:col-span-2">
+          {(fid) => <Input id={fid} value={f.name} onChange={set("name")} />}
+        </Field>
+        {edit.kind === "branch" && (
+          <>
+            <Field label="Kassasi (naqd hisob)">
+              {(fid) => (
+                <Select id={fid} value={f.accountId} onChange={set("accountId")}>
+                  <option value="">—</option>
+                  {db.accounts
+                    .filter((a) => a.cashType === "Cash")
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                </Select>
+              )}
+            </Field>
+            {statusField}
+          </>
+        )}
+        {edit.kind === "room" && (
+          <>
+            {branchField}
+            <Field label="Sigʻimi (bola)">{(fid) => <Input id={fid} inputMode="numeric" value={f.capacity} onChange={digits("capacity")} />}</Field>
+            {statusField}
+          </>
+        )}
+        {edit.kind === "group" && (
+          <>
+            {branchField}
+            <Field label="Xona">
+              {(fid) => (
+                <Select id={fid} value={f.roomId} onChange={set("roomId")}>
+                  <option value="">—</option>
+                  {rooms.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="Ustoz">
+              {(fid) => (
+                <Select id={fid} value={f.teacherId} onChange={set("teacherId")}>
+                  <option value="">—</option>
+                  {teachers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="Yordamchi">
+              {(fid) => (
+                <Select id={fid} value={f.supporterId} onChange={set("supporterId")}>
+                  <option value="">—</option>
+                  {supporters.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            {statusField}
+          </>
+        )}
+        {edit.kind === "discount" && (
+          <Field label="Eng koʻp miqdori (soʻm)" className="sm:col-span-2">
+            {(fid) => <Input id={fid} inputMode="numeric" value={f.maxAmount} onChange={digits("maxAmount")} />}
+          </Field>
+        )}
+        {edit.kind === "category" && (
+          <fieldset className="sm:col-span-2">
+            <legend className="mb-1.5 text-[13px] font-semibold">Kim kirita oladi</legend>
+            <div className="flex flex-wrap gap-2">
+              {ROLES.map((x) => {
+                const on = roles.includes(x);
+                return (
+                  <button key={x} type="button" aria-pressed={on} onClick={() => setRoles(on ? roles.filter((y) => y !== x) : [...roles, x])} className={`h-9 rounded-lg border px-3 text-sm font-semibold ${on ? "border-primary bg-primary-soft text-primary-ink" : "border-border-strong text-muted"}`}>
+                    {x}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
+      </div>
     </Modal>
   );
 }

@@ -17,6 +17,9 @@ export type Role =
   | "Metodist"
   | "Boshqa";
 
+export const ROLES: Role[] = ["Admin", "Bosh menejer", "Filial menejeri", "Administrator+Hisobchi", "Hisobchi", "Administrator", "Aloqa operatori", "Metodist", "Ustoz", "Yordamchi", "Ustoz+Yordamchi", "Boshqa"];
+export const STATUSES = ["Faol", "Nofaol"] as const;
+
 export interface Branch {
   id: ID;
   name: string;
