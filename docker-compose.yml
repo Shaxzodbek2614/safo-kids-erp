@@ -1,6 +1,9 @@
 # Server setup (docs/TZ.md section 2). Configuration comes from .env next to this file.
 #   docker compose up -d --build
 #   docker compose run --rm migrate
+# The app listens on 127.0.0.1:${APP_PORT} only. Put a web server in front of it:
+# either the host's nginx (docker/nginx-site.conf) or the bundled Caddy:
+#   docker compose --profile caddy up -d
 services:
   postgres:
     image: postgres:17-alpine
@@ -25,6 +28,8 @@ services:
       DATABASE_URL: postgres://safokids:${POSTGRES_PASSWORD}@postgres:5432/safokids
       UPLOAD_DIR: /srv/uploads
       COOKIE_SECURE: "true"
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
     volumes:
       - uploads:/srv/uploads
 
@@ -58,13 +63,14 @@ services:
 
   caddy:
     image: caddy:2-alpine
+    profiles: [caddy]
     restart: unless-stopped
     depends_on: [app]
     ports:
       - "80:80"
       - "443:443"
     environment:
-      DOMAIN: ${DOMAIN:?set in .env}
+      DOMAIN: ${DOMAIN:-localhost}
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy:/data
