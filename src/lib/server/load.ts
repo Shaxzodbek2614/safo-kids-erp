@@ -2,12 +2,22 @@ import "server-only";
 import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { canSeeExternalFlow, canSeeInternalFlow } from "@/lib/data/permissions";
-import type { DB, LeadStatus } from "@/lib/data/types";
+import { financeIndex } from "@/lib/data/calc";
+import type { Contract, DB, LeadStatus } from "@/lib/data/types";
+import { todayIso } from "@/lib/today";
 import type { SessionUser } from "./session";
 
 export type Part =
+  /** Contracts (id, group, dates) and the names of their students. */
   | "crm"
+  /** With crm: parent names, phones, address and certificate of each contract. */
+  | "contacts"
+  /** Debt and payment totals per contract, worked out here instead of sending every charge and payment. */
+  | "finance"
   | "leads"
+  | "leadComments"
+  /** The 6 newest open leads of each branch. */
+  | "recentLeads"
   | "charges"
   | "payments"
   | "paymentTotals"
@@ -54,9 +64,78 @@ export async function accountBalances() {
   return Object.fromEntries(rows.map((r) => [r.id, Number(r.balance)]));
 }
 
+// Only the columns the browser uses; audit columns and comments stay on the server.
+const contractLite = {
+  id: s.contracts.id,
+  branchId: s.contracts.branchId,
+  studentId: s.contracts.studentId,
+  groupId: s.contracts.groupId,
+  type: s.contracts.type,
+  number: s.contracts.number,
+  startDate: s.contracts.startDate,
+  endDate: s.contracts.endDate,
+};
+const contractFull = {
+  ...contractLite,
+  stopReason: s.contracts.stopReason,
+  fatherName: s.contracts.fatherName,
+  motherName: s.contracts.motherName,
+  fatherPhone: s.contracts.fatherPhone,
+  motherPhone: s.contracts.motherPhone,
+  address: s.contracts.address,
+  hasCertificate: s.contracts.hasCertificate,
+  certificate: s.contracts.certificate,
+  createdAt: s.contracts.createdAt,
+};
+const chargeCols = {
+  id: s.charges.id,
+  contractId: s.charges.contractId,
+  branchId: s.charges.branchId,
+  year: s.charges.year,
+  month: s.charges.month,
+  basePrice: s.charges.basePrice,
+  discount: s.charges.discount,
+  discountReason: s.charges.discountReason,
+  discountStatus: s.charges.discountStatus,
+};
+const paymentCols = {
+  id: s.payments.id,
+  branchId: s.payments.branchId,
+  contractId: s.payments.contractId,
+  date: s.payments.date,
+  year: s.payments.year,
+  month: s.payments.month,
+  amount: s.payments.amount,
+  cashType: s.payments.cashType,
+  accountId: s.payments.accountId,
+  accountantId: s.payments.accountantId,
+  discountTypeId: s.payments.discountTypeId,
+  discount: s.payments.discount,
+  discountStatus: s.payments.discountStatus,
+  nonCashStatus: s.payments.nonCashStatus,
+  comment: s.payments.comment,
+  createdAt: s.payments.createdAt,
+};
+const studentCols = { id: s.students.id, branchId: s.students.branchId, firstName: s.students.firstName, lastName: s.students.lastName, parentName: s.students.parentName, gender: s.students.gender, birthDate: s.students.birthDate };
+
+export interface LoadOptions {
+  contractId?: string;
+  since?: string;
+  /** payments: only this month of the current year. */
+  month?: number;
+  /** paymentTotals: only from this month of the current year on. */
+  paymentsFromMonth?: number;
+  /** crm: skip the students of the contracts (the page shows no child names). */
+  noContractStudents?: boolean;
+  /** leads: only id, branch, source and status, and no students (source statistics). */
+  leadsLite?: boolean;
+}
+
 /** Everything a page may see, already limited by role and branch on the server. */
-export async function loadData(user: SessionUser, parts: Part[], opts: { contractId?: string; since?: string } = {}): Promise<DB> {
+export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptions = {}): Promise<DB> {
   const has = (p: Part) => parts.includes(p);
+  const today = todayIso();
+  const now = { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
   const scope = await allowedBranches(user);
   const groupIds = await allowedGroupIds(user);
   const myAccounts = (rows: { id: string; responsibles: string[] }[]) => rows.filter((a) => seesAll(user) || a.responsibles.includes(user.id)).map((a) => a.id);
@@ -105,52 +184,98 @@ export async function loadData(user: SessionUser, parts: Part[], opts: { contrac
   };
 
   // Contracts and student names: teachers only get their own groups, without parent phones.
+  const contractWhere = and(
+    isStaff(user) ? (groupIds.length ? inArray(s.contracts.groupId, groupIds) : sql`false`) : inArray(s.contracts.branchId, scope),
+    opts.contractId ? eq(s.contracts.id, opts.contractId) : undefined,
+  );
   if (has("crm")) {
-    const rows = await db
-      .select({ c: s.contracts })
-      .from(s.contracts)
-      .where(and(isStaff(user) ? (groupIds.length ? inArray(s.contracts.groupId, groupIds) : sql`false`) : inArray(s.contracts.branchId, scope), opts.contractId ? eq(s.contracts.id, opts.contractId) : undefined));
-    data.contracts = rows.map(({ c }) => (isOffice(user) ? c : { ...c, fatherPhone: "", motherPhone: "", fatherName: "", motherName: "", address: "", certificate: null, comment: null }));
+    if (has("contacts")) {
+      const rows = await db.select(contractFull).from(s.contracts).where(contractWhere);
+      data.contracts = rows.map((c) => (isOffice(user) ? c : { ...c, fatherPhone: "", motherPhone: "", fatherName: "", motherName: "", address: "", certificate: null }));
+    } else {
+      // Pages without parent details get the short form; they never read the other fields.
+      data.contracts = (await db.select(contractLite).from(s.contracts).where(contractWhere)) as Contract[];
+    }
     const ids = data.contracts.map((c) => c.studentId);
-    const cols = { id: s.students.id, branchId: s.students.branchId, firstName: s.students.firstName, lastName: s.students.lastName, parentName: s.students.parentName, gender: s.students.gender, birthDate: s.students.birthDate };
-    data.students = await db.select(cols).from(s.students).where(has("leads") ? inArray(s.students.branchId, scope) : ids.length ? inArray(s.students.id, ids) : sql`false`);
+    if (has("leads") && !opts.leadsLite) data.students = await db.select(studentCols).from(s.students).where(inArray(s.students.branchId, scope));
+    else if (!opts.noContractStudents) data.students = ids.length ? await db.select(studentCols).from(s.students).where(inArray(s.students.id, ids)) : [];
   }
 
-  if (has("leads")) {
+  if (has("leads") && opts.leadsLite) {
+    const rows = await db.select({ id: s.leads.id, branchId: s.leads.branchId, sourceId: s.leads.sourceId, status: s.leads.status }).from(s.leads).where(inArray(s.leads.branchId, scope));
+    data.leads = rows as DB["leads"];
+  } else if (has("leads")) {
     const leads = await db.select().from(s.leads).where(inArray(s.leads.branchId, scope));
     data.leads = leads.map((l) => ({ ...l, status: l.status as LeadStatus, certificate: l.certificate ?? null }));
-    const lead = new Set(leads.map((l) => l.id));
-    data.leadComments = (await db.select().from(s.leadComments)).filter((c) => lead.has(c.leadId));
+    if (has("leadComments")) {
+      const lead = new Set(leads.map((l) => l.id));
+      data.leadComments = (await db.select().from(s.leadComments)).filter((c) => lead.has(c.leadId));
+    }
+  } else if (has("recentLeads")) {
+    const lists = await Promise.all(
+      scope.map((b) =>
+        db
+          .select()
+          .from(s.leads)
+          .where(and(eq(s.leads.branchId, b), sql`${s.leads.status} not like '5%'`))
+          .orderBy(desc(s.leads.createdAt))
+          .limit(6),
+      ),
+    );
+    data.leads = lists.flat().map((l) => ({ ...l, status: l.status as LeadStatus, certificate: l.certificate ?? null }));
+    const have = new Set(data.students.map((x) => x.id));
+    const need = data.leads.map((l) => l.studentId).filter((id) => !have.has(id));
+    if (need.length) data.students = [...data.students, ...(await db.select(studentCols).from(s.students).where(inArray(s.students.id, need)))];
+  }
+
+  if (has("finance")) {
+    // The same rule as calc.financeIndex, run here so the browser gets one row per contract.
+    const contractIds = data.contracts.map((c) => c.id);
+    const ok = contractIds.length ? inArray(s.charges.contractId, contractIds) : sql`false`;
+    const [charges, payments] = await Promise.all([
+      db.select(chargeCols).from(s.charges).where(ok),
+      db
+        .select({ id: s.payments.id, branchId: s.payments.branchId, contractId: s.payments.contractId, year: s.payments.year, month: s.payments.month, amount: s.payments.amount })
+        .from(s.payments)
+        .where(contractIds.length ? inArray(s.payments.contractId, contractIds) : sql`false`),
+    ]);
+    data.finance = Object.fromEntries(financeIndex({ charges, payments } as DB, now));
   }
 
   if (has("charges")) {
     data.charges = await db
-      .select()
+      .select(chargeCols)
       .from(s.charges)
       .where(and(inArray(s.charges.branchId, scope), opts.contractId ? eq(s.charges.contractId, opts.contractId) : undefined));
   }
 
   if (has("payments")) {
     data.payments = await db
-      .select()
+      .select(paymentCols)
       .from(s.payments)
-      .where(and(inArray(s.payments.branchId, scope), opts.contractId ? eq(s.payments.contractId, opts.contractId) : undefined));
+      .where(
+        and(
+          inArray(s.payments.branchId, scope),
+          opts.contractId ? eq(s.payments.contractId, opts.contractId) : undefined,
+          opts.month ? and(eq(s.payments.year, now.year), eq(s.payments.month, opts.month)) : undefined,
+        ),
+      );
   } else if (has("paymentTotals")) {
     // Just what debts and profit need; the full rows are several times larger.
     const rows = await db
       .select({ id: s.payments.id, branchId: s.payments.branchId, contractId: s.payments.contractId, year: s.payments.year, month: s.payments.month, amount: s.payments.amount })
       .from(s.payments)
-      .where(inArray(s.payments.branchId, scope));
+      .where(and(inArray(s.payments.branchId, scope), opts.paymentsFromMonth ? and(eq(s.payments.year, now.year), gte(s.payments.month, opts.paymentsFromMonth)) : undefined));
     data.payments = rows as DB["payments"];
   }
 
   if (has("pendingApprovals")) {
     const pay = await db
-      .select()
+      .select(paymentCols)
       .from(s.payments)
       .where(and(inArray(s.payments.branchId, scope), or(eq(s.payments.discountStatus, "Tasdiqlashga"), eq(s.payments.nonCashStatus, "Tasdiqlashga"))));
     const ch = await db
-      .select()
+      .select(chargeCols)
       .from(s.charges)
       .where(and(inArray(s.charges.branchId, scope), eq(s.charges.discountStatus, "Tasdiqlashga"), sql`${s.charges.discount} > 0`));
     data.pendingApprovals = pay.length + ch.length;
@@ -164,7 +289,7 @@ export async function loadData(user: SessionUser, parts: Part[], opts: { contrac
     const take = 60;
     const lists = await Promise.all(
       mine.map(async (id) => ({
-        payments: await db.select().from(s.payments).where(eq(s.payments.accountId, id)).orderBy(desc(s.payments.date)).limit(take),
+        payments: await db.select(paymentCols).from(s.payments).where(eq(s.payments.accountId, id)).orderBy(desc(s.payments.date)).limit(take),
         expenses: await db.select().from(s.expenses).where(eq(s.expenses.accountId, id)).orderBy(desc(s.expenses.date)).limit(take),
         salaries: await db.select().from(s.salaryPayments).where(eq(s.salaryPayments.accountId, id)).orderBy(desc(s.salaryPayments.date)).limit(take),
         transfers: canSeeInternalFlow(user.role) ? await db.select().from(s.transfers).where(or(eq(s.transfers.fromAccountId, id), eq(s.transfers.toAccountId, id))).orderBy(desc(s.transfers.date)).limit(take) : [],
@@ -179,12 +304,9 @@ export async function loadData(user: SessionUser, parts: Part[], opts: { contrac
     if (canSeeExternalFlow(user.role)) data.creditors = await db.select().from(s.creditors);
     const contractIds = [...new Set(data.payments.flatMap((p) => (p.contractId ? [p.contractId] : [])))];
     if (contractIds.length) {
-      const cs = await db.select().from(s.contracts).where(inArray(s.contracts.id, contractIds));
+      const cs = (await db.select(contractLite).from(s.contracts).where(inArray(s.contracts.id, contractIds))) as Contract[];
       data.contracts = cs;
-      data.students = await db
-        .select({ id: s.students.id, branchId: s.students.branchId, firstName: s.students.firstName, lastName: s.students.lastName, parentName: s.students.parentName, gender: s.students.gender, birthDate: s.students.birthDate })
-        .from(s.students)
-        .where(inArray(s.students.id, cs.map((c) => c.studentId)));
+      data.students = await db.select(studentCols).from(s.students).where(inArray(s.students.id, cs.map((c) => c.studentId)));
     }
   }
 
@@ -249,7 +371,7 @@ export async function loadData(user: SessionUser, parts: Part[], opts: { contrac
     data.grades = await db
       .select({ id: s.grades.id, groupId: s.grades.groupId, contractId: s.grades.contractId, date: s.grades.date, poem: s.grades.poem, habit: s.grades.habit })
       .from(s.grades)
-      .where(and(groupsCond(s.grades.groupId as never), opts.contractId ? eq(s.grades.contractId, opts.contractId) : undefined));
+      .where(and(groupsCond(s.grades.groupId as never), opts.contractId ? eq(s.grades.contractId, opts.contractId) : undefined, opts.since ? gte(s.grades.date, opts.since) : undefined));
   }
 
   if (has("balances")) {

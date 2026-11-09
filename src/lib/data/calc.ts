@@ -115,7 +115,8 @@ export interface ContractFinance {
   monthlyPrice: number;
 }
 
-export function financeIndex(db: DB): Map<string, ContractFinance> {
+export function financeIndex(db: DB, now = { year: THIS_YEAR, month: THIS_MONTH }): Map<string, ContractFinance> {
+  if (db.finance) return new Map(Object.entries(db.finance));
   const out = new Map<string, ContractFinance>();
   const get = (id: string) => {
     let f = out.get(id);
@@ -130,17 +131,17 @@ export function financeIndex(db: DB): Map<string, ContractFinance> {
     const fin = chargeFinal(ch);
     f.monthlyPrice = Math.max(f.monthlyPrice, fin);
     // Charges are created ahead of time; a month that has not come yet is not a debt.
-    if (ym(ch.year, ch.month) > ym(THIS_YEAR, THIS_MONTH)) continue;
+    if (ym(ch.year, ch.month) > ym(now.year, now.month)) continue;
     f.base += ch.basePrice;
     f.discount += ch.basePrice - fin;
     f.final += fin;
-    if (ch.year === THIS_YEAR && ch.month === THIS_MONTH) f.monthDebt += fin;
+    if (ch.year === now.year && ch.month === now.month) f.monthDebt += fin;
   }
   for (const p of db.payments) {
     if (!p.contractId) continue;
     const f = get(p.contractId);
     f.paid += p.amount;
-    if (p.year === THIS_YEAR && p.month === THIS_MONTH) f.monthDebt -= p.amount;
+    if (p.year === now.year && p.month === now.month) f.monthDebt -= p.amount;
   }
   for (const f of out.values()) f.debt = f.final - f.paid;
   return out;

@@ -1,3 +1,4 @@
+import type { ContractFinance } from "./calc";
 // Mirrors the AppSheet schema described in docs/TZ.md (section 4).
 
 export type ID = string;
@@ -379,6 +380,8 @@ export interface DB {
   lessonDays: LessonDays[];
   telegramReport: TelegramReport;
   pendingApprovals: number;
+  /** Debt and payment totals per contract, worked out on the server (calc.financeIndex). */
+  finance?: Record<ID, ContractFinance>;
 }
 
 export interface Session {

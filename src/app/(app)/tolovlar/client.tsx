@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { addPayment, deletePayment, updatePayment, useDb } from "@/lib/data/store";
 import { canEditPayments, paymentCashTypes } from "@/lib/data/permissions";
@@ -11,13 +11,15 @@ import { CASH_LABEL, type CashType, type Payment } from "@/lib/data/types";
 import { MONTHS, date, money } from "@/lib/format";
 import { Badge, Button, Card, Field, IconButton, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Td, Textarea, Th } from "@/components/ui";
 
-export default function PaymentsPage() {
+export default function PaymentsPage({ month }: { month: number }) {
   const sp = Object.fromEntries(useSearchParams());
   const { db, session } = useDb();
   const scope = branchScope(db, session);
   const L = lookups(db);
   const [q, setQ] = useState("");
-  const [month, setMonth] = useState(THIS_MONTH);
+  const router = useRouter();
+  const [loading, startLoading] = useTransition();
+  const setMonth = (m: number) => startLoading(() => router.replace(`/tolovlar?oy=${m}`, { scroll: false }));
   const [adding, setAdding] = useState(sp.yangi === "1");
   const [editing, setEditing] = useState<Payment | null>(null);
   const [removing, setRemoving] = useState<Payment | null>(null);
@@ -63,7 +65,7 @@ export default function PaymentsPage() {
               </option>
             ))}
           </Select>
-          <p className="ml-auto text-sm text-muted">{rows.length} ta</p>
+          <p className="ml-auto text-sm text-muted">{loading ? "Yuklanmoqda…" : `${rows.length} ta`}</p>
         </div>
         <Table>
           <thead>
