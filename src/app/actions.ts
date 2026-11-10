@@ -28,6 +28,10 @@ const money = (n: unknown) => {
   return v;
 };
 const clean = (v: string | null | undefined) => v?.trim() || null;
+const whole = (v: unknown, min: number, max: number, what: string) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= min && n <= max ? n : deny(`${what} notoʻgʻri`);
+};
 
 async function act<T = undefined>(fn: (u: SessionUser) => Promise<T>): Promise<ActionResult<T>> {
   const user = await requireUser();
@@ -250,6 +254,48 @@ export async function addLead(l: { branchId: string; firstName: string; lastName
   });
 }
 
+/** Fixes a child's and parents' details everywhere they are kept: student, leads and contracts. */
+export async function updatePerson(p: {
+  studentId: string;
+  firstName: string;
+  lastName: string;
+  gender: string;
+  birthDate: string | null;
+  address: string;
+  fatherName: string;
+  fatherPhone: string;
+  motherName: string;
+  motherPhone: string;
+  lead?: { sourceId: string | null; ageGroup: number; demoDate: string | null };
+}) {
+  return act(async (u) => {
+    if (!isOffice(u.role)) deny();
+    const [st] = await db.select().from(s.students).where(eq(s.students.id, p.studentId));
+    if (!st) deny("Bola topilmadi");
+    await inScope(u, st.branchId);
+    const firstName = clean(p.firstName) ?? deny("Ism kerak");
+    if ((firstName as string).length < 2) deny("Ism juda qisqa");
+    const phone9 = (v: string, need: boolean) => {
+      const d = v.replace(/\D/g, "");
+      if (!d && !need) return "";
+      return /^\d{9}$/.test(d) ? d : deny("Telefon 9 ta raqam boʻlishi kerak");
+    };
+    const day = (v: string | null) => (v ? (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : deny("Sana notoʻgʻri")) : null);
+    const birthDate = day(p.birthDate);
+    if (birthDate && birthDate > todayIso()) deny("Tugʻilgan sana kelajakda boʻlishi mumkin emas");
+    if (p.gender !== "Erkak" && p.gender !== "Ayol") deny("Jinsi notoʻgʻri");
+    const contact = { fatherName: p.fatherName.trim(), motherName: p.motherName.trim(), fatherPhone: phone9(p.fatherPhone, true), motherPhone: phone9(p.motherPhone, false), address: p.address.trim() };
+    const student = { firstName: firstName as string, lastName: p.lastName.trim(), gender: p.gender, birthDate };
+    const lead = p.lead ? { sourceId: p.lead.sourceId || null, ageGroup: whole(p.lead.ageGroup, 0, 18, "Yosh"), demoDate: day(p.lead.demoDate) } : null;
+    await db.transaction(async (tx) => {
+      await tx.update(s.students).set({ ...student, updatedBy: u.id }).where(eq(s.students.id, st.id));
+      await tx.update(s.leads).set({ ...contact, ...(lead ?? {}), updatedBy: u.id }).where(eq(s.leads.studentId, st.id));
+      await tx.update(s.contracts).set({ ...contact, updatedBy: u.id }).where(eq(s.contracts.studentId, st.id));
+    });
+    await log("students", st.id, "update", { firstName: st.firstName, lastName: st.lastName, gender: st.gender, birthDate: st.birthDate }, { ...student, ...contact, ...(lead ?? {}) }, u);
+  });
+}
+
 async function ownLead(u: SessionUser, id: string) {
   if (!isOffice(u.role)) deny();
   const [l] = await db.select().from(s.leads).where(eq(s.leads.id, id));
@@ -414,10 +460,6 @@ export async function setCoursePrice(branchId: string, year: number, month: numb
 
 // ── Reference data (Sozlamalar), Admin and Bosh menejer only ─────────────
 const status = (v: string) => (STATUSES.includes(v as never) ? v : deny("Status notoʻgʻri"));
-const whole = (v: unknown, min: number, max: number, what: string) => {
-  const n = Number(v);
-  return Number.isInteger(n) && n >= min && n <= max ? n : deny(`${what} notoʻgʻri`);
-};
 async function settingsWrite<T>(table: string, id: string | null, fn: (id: string) => Promise<T>, u: SessionUser, after: unknown) {
   const rowId = id ?? newId();
   const out = await fn(rowId);
@@ -548,6 +590,16 @@ export async function setTelegramReport(value: TelegramReport) {
   return act(async (u) => {
     if (!seesAll(u)) deny();
     await db.insert(s.settings).values({ key: "telegramReport", value }).onConflictDoUpdate({ target: s.settings.key, set: { value } });
+  });
+}
+
+/** Asks the worker to send this week's report to the caller's own Telegram. */
+export async function requestTelegramTest() {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    const [me] = await db.select({ chat: s.users.telegramChatId }).from(s.users).where(eq(s.users.id, u.id));
+    if (!me?.chat) deny("Avval botga /start yuborib, telefon raqamingizni ulang");
+    await db.insert(s.settings).values({ key: "telegramTest", value: { userId: u.id } }).onConflictDoUpdate({ target: s.settings.key, set: { value: { userId: u.id } } });
   });
 }
 

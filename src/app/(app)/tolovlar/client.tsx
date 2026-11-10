@@ -10,6 +10,7 @@ import { branchScope, contractStatus, financeIndex, lookups, seesAllBranches, st
 import { CASH_LABEL, type CashType, type Payment } from "@/lib/data/types";
 import { MONTHS, date, money } from "@/lib/format";
 import { Badge, Button, Card, Field, IconButton, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Td, Textarea, Th } from "@/components/ui";
+import { ExcelButton } from "@/components/excel-button";
 
 export default function PaymentsPage({ month }: { month: number }) {
   const sp = Object.fromEntries(useSearchParams());
@@ -38,11 +39,14 @@ export default function PaymentsPage({ month }: { month: number }) {
         title="Toʻlovlar"
         subtitle="Ota-onalardan qabul qilingan toʻlovlar"
         actions={
-          canAdd && (
-            <Button onClick={() => setAdding(true)}>
-              <Plus size={16} aria-hidden="true" /> Toʻlov qabul qilish
-            </Button>
-          )
+          <>
+            <ExcelButton name="tolovlar" params={{ oy: month }} />
+            {canAdd && (
+              <Button onClick={() => setAdding(true)}>
+                <Plus size={16} aria-hidden="true" /> Toʻlov qabul qilish
+              </Button>
+            )}
+          </>
         }
       />
 

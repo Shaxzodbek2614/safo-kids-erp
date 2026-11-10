@@ -83,6 +83,7 @@ export const setLeadStatus = (id: string, status: string, groupId?: string | nul
 export const addLeadComment = (leadId: string, text: string) => run(api.addLeadComment(leadId, text));
 export const createContractFromLead = (leadId: string) => run(api.createContractFromLead(leadId));
 export const updateContract = (id: string, p: Parameters<typeof api.updateContract>[1]) => run(api.updateContract(id, p));
+export const updatePerson = (p: Parameters<typeof api.updatePerson>[0]) => run(api.updatePerson(p));
 export const saveUser = (p: Parameters<typeof api.saveUser>[0]) => run(api.saveUser(p));
 export const setCoursePrice = (branchId: string, year: number, month: number, price: number) => run(api.setCoursePrice(branchId, year, month, price));
 export const runMonthlyCharges = () => run(api.runMonthlyCharges());
@@ -93,6 +94,7 @@ export const saveLeadSource = (p: Parameters<typeof api.saveLeadSource>[0]) => r
 export const saveDiscountType = (p: Parameters<typeof api.saveDiscountType>[0]) => run(api.saveDiscountType(p));
 export const saveExpenseCategory = (p: Parameters<typeof api.saveExpenseCategory>[0]) => run(api.saveExpenseCategory(p));
 export const setLessonDays = (branchId: string, year: number, month: number, days: number) => run(api.setLessonDays(branchId, year, month, days));
+export const requestTelegramTest = () => run(api.requestTelegramTest());
 export const setTelegramReport = (value: TelegramReport) => run(api.setTelegramReport(value));
 
 export async function uploadLeadCertificate(leadId: string, file: File): Promise<FileRef | undefined> {

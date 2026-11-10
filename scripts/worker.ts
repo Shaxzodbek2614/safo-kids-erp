@@ -1,5 +1,6 @@
 // Background jobs for the server (docker-compose `worker`).
 import { createMonthlyCharges } from "../src/lib/server/charges";
+import { announceBot, pollUpdates, telegramEnabled, telegramTick } from "../src/lib/server/telegram";
 
 const fmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
 const now = () => Object.fromEntries(fmt.formatToParts(new Date()).map((p) => [p.type, p.value]));
@@ -18,3 +19,27 @@ async function tick() {
 
 console.log("worker started");
 setInterval(() => tick().catch((e) => console.error(e)), 60_000);
+
+// Telegram: answer /start at once, check the schedule and test requests between polls.
+async function telegram() {
+  let last = 0;
+  let announced = false;
+  for (;;) {
+    try {
+      if (!announced) {
+        console.log("telegram bot:", await announceBot());
+        announced = true;
+      }
+      await pollUpdates();
+      if (Date.now() - last > 15_000) {
+        last = Date.now();
+        await telegramTick();
+      }
+    } catch (e) {
+      console.error("telegram", e instanceof Error ? e.message : e);
+      await new Promise((r) => setTimeout(r, 10_000));
+    }
+  }
+}
+if (telegramEnabled) telegram().catch((e) => console.error("telegram stopped", e));
+else console.log("telegram bot: TELEGRAM_BOT_TOKEN is not set");

@@ -2,12 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { FileSignature, MessageSquare, Phone, Plus } from "lucide-react";
+import { FileSignature, MessageSquare, Pencil, Phone, Plus } from "lucide-react";
 import { addLead, addLeadComment, createContractFromLead, setLeadStatus, uploadLeadCertificate, useDb } from "@/lib/data/store";
 import { branchScope, groupLabel, lookups, studentName, TODAY } from "@/lib/data/calc";
 import { ADDRESSES, LEAD_STATUSES, type Lead, type LeadStatus } from "@/lib/data/types";
 import { cn, date, phone } from "@/lib/format";
+import { PersonForm } from "@/components/person-form";
 import { Badge, Button, Card, CertificatePreview, Empty, Field, Input, Modal, PageHeader, SearchInput, Select, Table, Tabs, Td, Textarea, Th, type Tone } from "@/components/ui";
+import { ExcelButton } from "@/components/excel-button";
 
 const STATUS_TONE: Record<string, Tone> = { "1": "accent", "2": "info", "3": "primary", "4": "primary", "5": "success", "6": "neutral", "7": "neutral" };
 const leadTone = (s: LeadStatus) => STATUS_TONE[s[0]];
@@ -45,9 +47,12 @@ export default function LeadsPage() {
         title="Lidlar"
         subtitle="Murojaat qilgan ota-onalar va sinov darslari"
         actions={
-          <Button onClick={() => setAdding(true)}>
-            <Plus size={16} aria-hidden="true" /> Yangi lid
-          </Button>
+          <>
+            <ExcelButton name="lidlar" />
+            <Button onClick={() => setAdding(true)}>
+              <Plus size={16} aria-hidden="true" /> Yangi lid
+            </Button>
+          </>
         }
       />
 
@@ -122,6 +127,8 @@ function LeadDetail({ lead, onClose }: { lead: Lead; onClose: () => void }) {
   const router = useRouter();
   const [note, setNote] = useState("");
   const [needsCertificate, setNeedsCertificate] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const student = L.student.get(lead.studentId);
   const comments = db.leadComments.filter((c) => c.leadId === lead.id);
   const contract = db.contracts.find((c) => c.studentId === lead.studentId);
   const groups = db.groups.filter((g) => g.branchId === lead.branchId && g.status !== "Nofaol");
@@ -141,6 +148,8 @@ function LeadDetail({ lead, onClose }: { lead: Lead; onClose: () => void }) {
       setNeedsCertificate(false);
     }
   };
+
+  if (editing && student) return <PersonForm student={student} contact={lead} lead={lead} onClose={() => setEditing(false)} />;
 
   return (
     <Modal
@@ -215,6 +224,9 @@ function LeadDetail({ lead, onClose }: { lead: Lead; onClose: () => void }) {
             <dt className="text-muted">Sinov darsi</dt>
             <dd className="font-semibold">{date(lead.demoDate)}</dd>
           </dl>
+          <Button variant="secondary" size="sm" className="self-start" onClick={() => setEditing(true)}>
+            <Pencil size={15} aria-hidden="true" /> Maʼlumotlarni tahrirlash
+          </Button>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <a href={`tel:+998${lead.fatherPhone}`} className="flex items-center gap-3 rounded-xl border border-border p-3 hover:bg-surface-2">
               <Phone size={18} className="text-primary" aria-hidden="true" />

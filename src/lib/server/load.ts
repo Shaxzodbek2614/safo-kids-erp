@@ -386,6 +386,9 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
     data.lessonDays = await db.select().from(s.lessonDays);
     const [t] = await db.select().from(s.settings).where(eq(s.settings.key, "telegramReport"));
     if (t) data.telegramReport = t.value as DB["telegramReport"];
+    const [bot] = await db.select().from(s.settings).where(eq(s.settings.key, "telegramBot"));
+    const linked = await db.select({ id: s.users.id }).from(s.users).where(sql`${s.users.telegramChatId} is not null`);
+    data.telegram = { bot: (bot?.value as { username?: string } | undefined)?.username ?? null, linked: linked.map((x) => x.id) };
   }
 
   return data;

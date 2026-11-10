@@ -5,7 +5,7 @@
 set -eu
 
 run() {
-  stamp=$(date +%Y-%m-%d)
+  stamp=$(TZ=Asia/Tashkent date +%Y-%m-%d)
   pg_dump -h postgres -U safokids -Fc safokids > "/backups/db-$stamp.dump.tmp"
   mv "/backups/db-$stamp.dump.tmp" "/backups/db-$stamp.dump"
   tar -czf "/backups/files-$stamp.tar.gz" -C /srv uploads

@@ -8,6 +8,7 @@ import { paymentCashTypes } from "@/lib/data/permissions";
 import { branchScope, contractStatus, financeIndex, groupLabel, lookups, studentName, THIS_MONTH } from "@/lib/data/calc";
 import { MONTHS, money, phone } from "@/lib/format";
 import { Badge, Card, Empty, LinkButton, PageHeader, SearchInput, Table, Tabs, Td, Th } from "@/components/ui";
+import { ExcelButton } from "@/components/excel-button";
 
 export default function DebtsPage() {
   const { db, session } = useDb();
@@ -27,7 +28,7 @@ export default function DebtsPage() {
 
   return (
     <>
-      <PageHeader title="Qarzdorlik" subtitle="Toʻlov qilinmagan shartnomalar, filial boʻyicha" />
+      <PageHeader title="Qarzdorlik" subtitle="Toʻlov qilinmagan shartnomalar, filial boʻyicha" actions={<ExcelButton name="qarzdorlik" />} />
 
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         {db.branches

@@ -7,6 +7,7 @@ import { branchScope, contractStatus, financeIndex, groupLabel, lookups, student
 import type { ContractStatus } from "@/lib/data/types";
 import { date, money, phone } from "@/lib/format";
 import { Badge, Card, Empty, PageHeader, SearchInput, Table, Tabs, Td, Th, type Tone } from "@/components/ui";
+import { ExcelButton } from "@/components/excel-button";
 
 const TONE: Record<ContractStatus, Tone> = { Faol: "success", Rejada: "info", Nofaol: "neutral" };
 
@@ -27,7 +28,7 @@ export default function ContractsPage() {
 
   return (
     <>
-      <PageHeader title="Shartnomalar" subtitle="Tarbiyalanuvchilar bilan tuzilgan shartnomalar va ularning moliyaviy holati" />
+      <PageHeader title="Shartnomalar" subtitle="Tarbiyalanuvchilar bilan tuzilgan shartnomalar va ularning moliyaviy holati" actions={<ExcelButton name="shartnomalar" />} />
       <Tabs
         className="mb-4"
         value={tab}

@@ -7,6 +7,7 @@ import { branchScope, lookups, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
 import { CASH_LABEL, type CashType } from "@/lib/data/types";
 import { MONTHS, date, money } from "@/lib/format";
 import { Button, Card, CardHeader, Field, Input, Modal, PageHeader, Progress, Select, Table, Td, Textarea, Th } from "@/components/ui";
+import { ExcelButton } from "@/components/excel-button";
 
 export default function ExpensesPage() {
   const { db, session } = useDb();
@@ -30,9 +31,12 @@ export default function ExpensesPage() {
         title="Xarajatlar"
         subtitle="Naqd xarajatlar Bosh hisobdan, karta xarajatlari karta hisobidan yechiladi"
         actions={
-          <Button onClick={() => setAdding(true)}>
-            <Plus size={16} aria-hidden="true" /> Xarajat qoʻshish
-          </Button>
+          <>
+            <ExcelButton name="xarajatlar" />
+            <Button onClick={() => setAdding(true)}>
+              <Plus size={16} aria-hidden="true" /> Xarajat qoʻshish
+            </Button>
+          </>
         }
       />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">

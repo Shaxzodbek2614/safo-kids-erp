@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Pencil, Plus } from "lucide-react";
-import { runMonthlyCharges, saveBranch, saveDiscountType, saveExpenseCategory, saveGroup, saveLeadSource, saveRoom, saveUser, setCoursePrice, setLessonDays, setTelegramReport, useDb } from "@/lib/data/store";
+import { runMonthlyCharges, saveBranch, saveDiscountType, saveExpenseCategory, saveGroup, saveLeadSource, saveRoom, requestTelegramTest, saveUser, setCoursePrice, setLessonDays, setTelegramReport, useDb } from "@/lib/data/store";
 import { gradePeriods, gradeStats, lookups, THIS_YEAR, TODAY } from "@/lib/data/calc";
 import { MONTHS, money, phone, percent } from "@/lib/format";
 import { THIS_MONTH } from "@/lib/today";
@@ -360,9 +360,16 @@ export default function SettingsPage() {
 }
 
 function TelegramReport() {
-  const { db } = useDb();
+  const { db, session } = useDb();
   const t = db.telegramReport;
-  const g = db.groups[1];
+  const g = db.groups[1] ?? db.groups[0];
+  const bot = db.telegram?.bot ?? null;
+  const linked = new Set(db.telegram?.linked ?? []);
+  const [asked, setAsked] = useState(false);
+  // Who the report is meant for, and whether each of them has linked Telegram.
+  const teacherIds = new Set(db.groups.filter((x) => x.status !== "Nofaol").map((x) => x.teacherId));
+  const targets = db.users.filter((u) => (t.recipients.includes("Metodist") && u.role === "Metodist") || (t.recipients.includes("Bosh menejer") && u.role === "Bosh menejer") || (t.recipients.includes("Guruh ustozi") && teacherIds.has(u.id)));
+  if (!g) return <p className="p-5 text-sm text-muted">Guruh yoʻq</p>;
   const p = gradePeriods(TODAY, "week");
   const bars = [
     { label: "Odat, bu hafta", s: gradeStats(db, g.id, "habit", p.cur) },
@@ -410,7 +417,44 @@ function TelegramReport() {
             })}
           </div>
         </fieldset>
-        <p className="rounded-lg bg-accent-soft px-3 py-2 text-[13px] text-[#8a5a00]">Demo: yuborish bot va server ulangandan keyin ishlaydi. Oʻngda xabar namunasi.</p>
+        {bot ? (
+          <div className="flex flex-col gap-3 rounded-xl border border-border p-4 text-sm">
+            <p>
+              Bot ulangan:{" "}
+              <a href={`https://t.me/${bot}`} target="_blank" rel="noreferrer" className="font-semibold text-primary hover:underline">
+                @{bot}
+              </a>
+            </p>
+            <p className="text-muted">Har bir qabul qiluvchi botga /start yuboradi va “Telefon raqamni yuborish” tugmasini bosadi. Raqam tizimdagi telefon raqami bilan bir xil boʻlishi kerak.</p>
+            <ul className="flex flex-col gap-1.5">
+              {targets.length === 0 && <li className="text-muted">Qabul qiluvchi tanlanmagan yoki bunday xodim yoʻq</li>}
+              {targets.map((u) => (
+                <li key={u.id} className="flex items-center justify-between gap-3">
+                  <span>
+                    {u.fullName} <span className="text-muted">· {u.role}</span>
+                  </span>
+                  {linked.has(u.id) ? <Badge tone="success">Ulangan</Badge> : <Badge tone="warning">{u.phone ? "Ulanmagan" : "Telefon yoʻq"}</Badge>}
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!linked.has(session.userId)}
+                onClick={async () => {
+                  await requestTelegramTest();
+                  setAsked(true);
+                }}
+              >
+                Menga sinov hisobotini yuborish
+              </Button>
+              <span className="text-[13px] text-muted">{asked ? "Soʻrov yuborildi, bir daqiqa ichida Telegramga keladi" : linked.has(session.userId) ? "" : "Avval oʻzingiz botga ulaning"}</span>
+            </div>
+          </div>
+        ) : (
+          <p className="rounded-lg bg-accent-soft px-3 py-2 text-[13px] text-[#8a5a00]">Bot hali ulanmagan: serverda bot tokeni kiritilmagan. Oʻngda xabar namunasi.</p>
+        )}
       </div>
 
       <div className="rounded-2xl bg-[#e7ebf0] p-4">

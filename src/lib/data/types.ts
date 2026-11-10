@@ -383,6 +383,8 @@ export interface DB {
   lessonDays: LessonDays[];
   telegramReport: TelegramReport;
   pendingApprovals: number;
+  /** Sozlamalar only: the connected bot and who has linked their Telegram. */
+  telegram?: { bot: string | null; linked: ID[] };
   /** Debt and payment totals per contract, worked out on the server (calc.financeIndex). */
   finance?: Record<ID, ContractFinance>;
 }

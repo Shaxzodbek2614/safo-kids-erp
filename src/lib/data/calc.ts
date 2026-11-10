@@ -28,10 +28,10 @@ export function branchScope(db: DB, s: Session): string[] {
   return s.branchId === "all" ? allowed : allowed.filter((b) => b === s.branchId);
 }
 
-/** The server already limits teachers to their own groups. */
+/** The server already limits teachers to their own groups. Closed (Nofaol) groups stay in history only. */
 export function visibleGroups(db: DB, s: Session): Group[] {
   const scope = branchScope(db, s);
-  return db.groups.filter((g) => scope.includes(g.branchId));
+  return db.groups.filter((g) => scope.includes(g.branchId) && g.status !== "Nofaol");
 }
 
 // ── Lookups ──────────────────────────────────────────────────────────────

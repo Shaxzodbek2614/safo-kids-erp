@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, Pencil, Phone, Plus } from "lucide-react";
+import { ArrowLeft, Pencil, Phone, Plus, Printer } from "lucide-react";
 import { updateContract, useDb } from "@/lib/data/store";
 import { paymentCashTypes } from "@/lib/data/permissions";
 import { chargeRows, contractStatus, financeIndex, groupLabel, lookups, studentName } from "@/lib/data/calc";
 import { CASH_LABEL, STOP_REASONS, type Contract } from "@/lib/data/types";
 import { MONTHS, cn, date, money, phone } from "@/lib/format";
+import { PersonForm } from "@/components/person-form";
 import { Badge, Button, Card, CardHeader, CertificatePreview, Empty, Field, Input, LinkButton, Modal, Select, Stat, Table, Tabs, Td, Th } from "@/components/ui";
 
 export default function ContractPage() {
@@ -18,6 +19,7 @@ export default function ContractPage() {
   const c = db.contracts.find((x) => x.id === id);
   const [tab, setTab] = useState<"charges" | "payments" | "attendance" | "grades">("charges");
   const [editing, setEditing] = useState(false);
+  const [editingPerson, setEditingPerson] = useState(false);
   if (!c) return <Empty title="Shartnoma topilmadi" />;
 
   const f = financeIndex(db).get(c.id) ?? { base: 0, discount: 0, final: 0, paid: 0, debt: 0, monthDebt: 0, monthlyPrice: 0 };
@@ -50,6 +52,9 @@ export default function ContractPage() {
               <Plus size={16} aria-hidden="true" /> Toʻlov qabul qilish
             </LinkButton>
           )}
+          <LinkButton href={`/chop/shartnoma?id=${c.id}`} variant="secondary">
+            <Printer size={16} aria-hidden="true" /> Chop etish
+          </LinkButton>
           <Button variant="secondary" onClick={() => setEditing(true)}>
             <Pencil size={16} aria-hidden="true" /> Tahrirlash
           </Button>
@@ -196,7 +201,14 @@ export default function ContractPage() {
         </Card>
 
         <Card>
-          <CardHeader title="Maʼlumotlar" />
+          <CardHeader
+            title="Maʼlumotlar"
+            action={
+              <Button size="sm" variant="ghost" aria-label="Bola va ota-ona maʼlumotlarini tahrirlash" onClick={() => setEditingPerson(true)}>
+                <Pencil size={15} aria-hidden="true" />
+              </Button>
+            }
+          />
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 p-5 text-sm">
             <dt className="text-muted">Toʻliq ism</dt>
             <dd className="font-semibold">
@@ -246,6 +258,7 @@ export default function ContractPage() {
         </Card>
       </div>
       {editing && <EditContract contract={c} onClose={() => setEditing(false)} />}
+      {editingPerson && <PersonForm student={s} contact={c} onClose={() => setEditingPerson(false)} />}
     </>
   );
 }

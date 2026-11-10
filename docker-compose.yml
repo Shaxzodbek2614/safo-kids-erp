@@ -38,7 +38,9 @@ services:
     restart: unless-stopped
     depends_on:
       postgres: { condition: service_healthy }
-    environment: *env
+    environment:
+      <<: *env
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
 
   migrate:
     build: { context: ., target: worker }

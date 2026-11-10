@@ -16,11 +16,15 @@ RUN useradd -m safokids && mkdir -p /srv/uploads && chown safokids /srv/uploads
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
+# The image optimizer keeps its cache here.
+RUN mkdir -p .next/cache && chown safokids .next/cache
 USER safokids
 EXPOSE 3000
 CMD ["node", "server.js"]
 
 # Migrations, imports and background jobs need the sources and dev tools.
 FROM deps AS worker
+# Fonts for the report pictures the Telegram bot draws.
+RUN apt-get update && apt-get install -y --no-install-recommends fontconfig fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 COPY . .
 CMD ["npx", "tsx", "scripts/worker.ts"]
