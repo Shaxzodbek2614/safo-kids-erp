@@ -1,5 +1,6 @@
 // Background jobs for the server (docker-compose `worker`).
 import { createMonthlyCharges } from "../src/lib/server/charges";
+import { backupTick, telegramBackupEnabled } from "../src/lib/server/backup-telegram";
 import { announceBot, pollUpdates, telegramEnabled, telegramTick } from "../src/lib/server/telegram";
 
 const fmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -8,6 +9,7 @@ const now = () => Object.fromEntries(fmt.formatToParts(new Date()).map((p) => [p
 let lastRun = "";
 
 async function tick() {
+  if (telegramBackupEnabled) await backupTick().catch((e) => console.error("telegram backup", e));
   const t = now();
   const key = `${t.year}-${t.month}`;
   if (t.day === "01" && Number(t.hour) === 0 && Number(t.minute) >= 5 && lastRun !== key) {
@@ -17,7 +19,7 @@ async function tick() {
   }
 }
 
-console.log("worker started");
+console.log("worker started", telegramBackupEnabled ? "(backups also go to Telegram)" : "");
 setInterval(() => tick().catch((e) => console.error(e)), 60_000);
 
 // Telegram: answer /start at once, check the schedule and test requests between polls.

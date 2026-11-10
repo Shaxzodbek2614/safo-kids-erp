@@ -9,7 +9,7 @@ import { todayIso } from "../today";
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? "";
 export const telegramEnabled = TOKEN !== "";
 
-async function tg<T = unknown>(method: string, body?: Record<string, unknown> | FormData, timeoutMs = 20_000): Promise<T> {
+export async function tg<T = unknown>(method: string, body?: Record<string, unknown> | FormData, timeoutMs = 20_000): Promise<T> {
   const res = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
     method: "POST",
     ...(body instanceof FormData ? { body } : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }),
@@ -20,8 +20,8 @@ async function tg<T = unknown>(method: string, body?: Record<string, unknown> | 
   return json.result;
 }
 
-const getSetting = async <T>(key: string): Promise<T | null> => ((await db.select().from(s.settings).where(eq(s.settings.key, key)))[0]?.value as T) ?? null;
-const setSetting = (key: string, value: unknown) => db.insert(s.settings).values({ key, value }).onConflictDoUpdate({ target: s.settings.key, set: { value } });
+export const getSetting = async <T>(key: string): Promise<T | null> => ((await db.select().from(s.settings).where(eq(s.settings.key, key)))[0]?.value as T) ?? null;
+export const setSetting = (key: string, value: unknown) => db.insert(s.settings).values({ key, value }).onConflictDoUpdate({ target: s.settings.key, set: { value } });
 
 const APP_URL = process.env.APP_URL ?? "";
 /** Opens the system inside Telegram; /tg signs the teacher in without a password. */

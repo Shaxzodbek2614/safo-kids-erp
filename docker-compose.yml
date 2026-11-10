@@ -41,7 +41,12 @@ services:
     restart: unless-stopped
     depends_on:
       postgres: { condition: service_healthy }
-    environment: *env
+    environment:
+      <<: *env
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
+      TELEGRAM_BACKUP_CHAT_ID: ${TELEGRAM_BACKUP_CHAT_ID:-}
+    volumes:
+      - ./backups:/backups:ro
 
   migrate:
     build: { context: ., target: worker }
