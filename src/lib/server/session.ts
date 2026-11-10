@@ -8,6 +8,7 @@ import { db, schema as s } from "@/db";
 import { canSee, NAV } from "@/components/shell/nav";
 import type { Role } from "@/lib/data/types";
 import { verifyPassword } from "./password";
+import { verifyInitData } from "./telegram-auth";
 
 export interface SessionUser {
   id: string;
@@ -45,10 +46,29 @@ export async function login(loginName: string, password: string): Promise<string
   }
 
   await db.delete(s.loginAttempts).where(eq(s.loginAttempts.login, name));
+  await startSession(user.id);
+  return null;
+}
+
+async function startSession(userId: string) {
   const token = randomBytes(32).toString("hex");
   const expires = new Date(Date.now() + DAYS * 86_400_000);
-  await db.insert(s.sessions).values({ tokenHash: hash(token), userId: user.id, expiresAt: expires.toISOString().slice(0, 19).replace("T", " ") });
+  await db.insert(s.sessions).values({ tokenHash: hash(token), userId, expiresAt: expires.toISOString().slice(0, 19).replace("T", " ") });
   (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.COOKIE_SECURE === "true", path: "/", expires });
+}
+
+/** Roles that may enter from the Telegram bot without a password. Office and finance roles always type one. */
+const TELEGRAM_ROLES: Role[] = ["Ustoz", "Yordamchi", "Ustoz+Yordamchi", "Metodist"];
+
+/** Signs in the staff member whose Telegram account opened the bot's Mini App. */
+export async function loginWithTelegram(initData: string): Promise<string | null> {
+  const telegramId = verifyInitData(initData, process.env.TELEGRAM_BOT_TOKEN ?? "");
+  if (!telegramId) return "Telegram maʼlumoti tasdiqlanmadi. Botni yopib, qayta oching.";
+  const users = await db.select().from(s.users).where(and(eq(s.users.active, true), eq(s.users.telegramChatId, telegramId)));
+  if (!users.length) return "Telegram akkauntingiz tizimga ulanmagan. Botga /start yuborib, telefon raqamingizni ulang.";
+  const user = users.find((u) => TELEGRAM_ROLES.includes(u.role as Role));
+  if (!user) return "Sizning lavozimingiz uchun parol bilan kirish kerak.";
+  await startSession(user.id);
   return null;
 }
 

@@ -13,7 +13,7 @@ import { LEAD_STATUSES, ROLES, STATUSES, type ActionResult, type FileRef, type L
 import { createMonthlyCharges } from "@/lib/server/charges";
 import { allowedBranches, allowedGroupIds, seesAll } from "@/lib/server/load";
 import { hashPassword } from "@/lib/server/password";
-import { login, logout, requireUser, type SessionUser } from "@/lib/server/session";
+import { login, loginWithTelegram, logout, requireUser, type SessionUser } from "@/lib/server/session";
 import { todayIso } from "@/lib/today";
 
 class Denied extends Error {}
@@ -61,6 +61,12 @@ export async function signIn(_: string | null, form: FormData) {
   const error = await login(String(form.get("login") ?? ""), String(form.get("password") ?? ""));
   if (error) return error;
   redirect("/");
+}
+
+/** Called by /tg inside the Telegram Mini App. */
+export async function telegramSignIn(initData: string): Promise<{ ok: boolean; error?: string }> {
+  const error = await loginWithTelegram(String(initData ?? ""));
+  return error ? { ok: false, error } : { ok: true };
 }
 
 export async function signOut() {

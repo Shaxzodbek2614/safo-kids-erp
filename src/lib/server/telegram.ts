@@ -23,10 +23,16 @@ async function tg<T = unknown>(method: string, body?: Record<string, unknown> | 
 const getSetting = async <T>(key: string): Promise<T | null> => ((await db.select().from(s.settings).where(eq(s.settings.key, key)))[0]?.value as T) ?? null;
 const setSetting = (key: string, value: unknown) => db.insert(s.settings).values({ key, value }).onConflictDoUpdate({ target: s.settings.key, set: { value } });
 
+const APP_URL = process.env.APP_URL ?? "";
+/** Opens the system inside Telegram; /tg signs the teacher in without a password. */
+const openButton = APP_URL.startsWith("https://") ? { text: "Tizimni ochish", web_app: { url: `${APP_URL}/tg` } } : null;
+
 /** Called once when the worker starts: lets the app show which bot is connected. */
 export async function announceBot() {
   const me = await tg<{ username: string }>("getMe");
   await setSetting("telegramBot", { username: me.username });
+  await tg("setMyCommands", { commands: [{ command: "start", description: "Ulanish va tizimni ochish" }, { command: "stop", description: "Hisobotlarni toʻxtatish" }] });
+  if (openButton) await tg("setChatMenuButton", { menu_button: { type: "web_app", ...openButton } });
   return me.username;
 }
 
@@ -48,13 +54,16 @@ async function handle(u: Update) {
     const users = await db.select({ id: s.users.id, fullName: s.users.fullName }).from(s.users).where(and(eq(s.users.phone, phone), eq(s.users.active, true)));
     if (!users.length) return say("Bu raqam tizimda topilmadi. Administratordan telefon raqamingizni tizimga kiritishni soʻrang va qayta urinib koʻring.", { reply_markup: { remove_keyboard: true } });
     await db.update(s.users).set({ telegramChatId: chat }).where(inArray(s.users.id, users.map((x) => x.id)));
-    return say(`Rahmat, ${users[0].fullName}! Haftalik baholash hisobotlari endi shu yerga keladi. Toʻxtatish uchun /stop yuboring.`, { reply_markup: { remove_keyboard: true } });
+    await say(`Rahmat, ${users[0].fullName}! Haftalik baholash hisobotlari endi shu yerga keladi. Toʻxtatish uchun /stop yuboring.`, { reply_markup: { remove_keyboard: true } });
+    return openButton ? say("Davomat va baholash uchun tizimni shu yerdan oching:", { reply_markup: { inline_keyboard: [[openButton]] } }) : undefined;
   }
   if (m.text?.startsWith("/stop")) {
     await db.update(s.users).set({ telegramChatId: null }).where(eq(s.users.telegramChatId, chat));
     return say("Hisobotlar toʻxtatildi. Qayta ulash uchun /start yuboring.");
   }
-  return say("Assalomu alaykum! Safo Kids hisobotlarini olish uchun telefon raqamingizni yuboring.", {
+  const [known] = await db.select({ fullName: s.users.fullName }).from(s.users).where(and(eq(s.users.telegramChatId, chat), eq(s.users.active, true)));
+  if (known) return say(`Assalomu alaykum, ${known.fullName}! Siz ulangansiz.`, openButton ? { reply_markup: { inline_keyboard: [[openButton]] } } : {});
+  return say("Assalomu alaykum! Safo Kids tizimiga ulanish uchun telefon raqamingizni yuboring.", {
     reply_markup: { keyboard: [[{ text: "📱 Telefon raqamni yuborish", request_contact: true }]], resize_keyboard: true, one_time_keyboard: true },
   });
 }

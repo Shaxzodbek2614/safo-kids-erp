@@ -28,6 +28,9 @@ services:
       DATABASE_URL: postgres://safokids:${POSTGRES_PASSWORD}@postgres:5432/safokids
       UPLOAD_DIR: /srv/uploads
       COOKIE_SECURE: "true"
+      # From @BotFather. Empty: no weekly report and no sign-in from the bot.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      APP_URL: https://${DOMAIN:-localhost}
     ports:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
     volumes:
@@ -38,9 +41,7 @@ services:
     restart: unless-stopped
     depends_on:
       postgres: { condition: service_healthy }
-    environment:
-      <<: *env
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    environment: *env
 
   migrate:
     build: { context: ., target: worker }
