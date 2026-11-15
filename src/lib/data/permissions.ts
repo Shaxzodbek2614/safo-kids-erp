@@ -6,11 +6,16 @@ const ADMINS: Role[] = ["Admin", "Administrator"];
 /** Only the general manager edits or deletes payments; others just enter them. */
 export const canEditPayments = (r: Role) => r === "Bosh menejer";
 
-/** Cash goes in through Administrator+Hisobchi, card payments through Admin. */
-export function paymentCashTypes(r: Role): CashType[] {
-  if (r === "Administrator+Hisobchi") return ["Cash"];
-  if (ADMINS.includes(r)) return ["Card"];
-  return [];
+const CASH_DESK: Role[] = ["Admin", "Bosh menejer", "Filial menejeri", "Administrator+Hisobchi", "Administrator", "Hisobchi"];
+
+/**
+ * As in AppSheet: a payment goes into an account, and only that account's
+ * responsible people take it. So branch managers take cash into their branch
+ * account, and whoever answers for the card account takes card payments.
+ */
+export function paymentCashTypes(r: Role, userId: string, accounts: { cashType: string; responsibles: string[] }[]): CashType[] {
+  if (!CASH_DESK.includes(r)) return [];
+  return (["Cash", "Card", "Bank"] as CashType[]).filter((t) => accounts.some((a) => a.cashType === t && a.responsibles.includes(userId)));
 }
 
 export const canSeeInternalFlow = (r: Role) => !ADMINS.includes(r);

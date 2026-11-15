@@ -47,7 +47,7 @@ export default function ContractPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {paymentCashTypes(session.role).length > 0 && (
+          {paymentCashTypes(session.role, session.userId, db.accounts).length > 0 && (
             <LinkButton href={`/tolovlar?yangi=1&shartnoma=${c.id}`}>
               <Plus size={16} aria-hidden="true" /> Toʻlov qabul qilish
             </LinkButton>

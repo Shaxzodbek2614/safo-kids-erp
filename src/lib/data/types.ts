@@ -35,6 +35,8 @@ export interface User {
   phone: string;
   email: string | null;
   kpi: number; // 0..1
+  /** false: removed in Sozlamalar; kept only so old records still show the name */
+  active: boolean;
 }
 
 export interface Room {

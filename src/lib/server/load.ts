@@ -142,7 +142,7 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
 
   const [branches, usersAll, rooms, groups, accounts, discountTypes, leadSources, rates] = await Promise.all([
     db.select().from(s.branches),
-    db.select({ id: s.users.id, fullName: s.users.fullName, role: s.users.role, branchIds: s.users.branchIds, phone: s.users.phone, email: s.users.email, kpi: s.users.kpi }).from(s.users).where(eq(s.users.active, true)),
+    db.select({ id: s.users.id, fullName: s.users.fullName, role: s.users.role, branchIds: s.users.branchIds, phone: s.users.phone, email: s.users.email, kpi: s.users.kpi, active: s.users.active }).from(s.users),
     db.select().from(s.rooms).where(inArray(s.rooms.branchId, scope)),
     db.select({ id: s.groups.id, branchId: s.groups.branchId, name: s.groups.name, number: s.groups.number, teacherId: s.groups.teacherId, supporterId: s.groups.supporterId, roomId: s.groups.roomId, status: s.groups.status }).from(s.groups).where(groupIds.length ? inArray(s.groups.id, groupIds) : sql`false`),
     db.select().from(s.accounts),

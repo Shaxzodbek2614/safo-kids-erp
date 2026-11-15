@@ -55,7 +55,7 @@ export default function DashboardPage() {
             <LinkButton href="/lidlar" variant="secondary">
               Yangi lid
             </LinkButton>
-            {paymentCashTypes(session.role).length > 0 && <LinkButton href="/tolovlar?yangi=1">Toʻlov qabul qilish</LinkButton>}
+            {paymentCashTypes(session.role, session.userId, db.accounts).length > 0 && <LinkButton href="/tolovlar?yangi=1">Toʻlov qabul qilish</LinkButton>}
           </>
         }
       />

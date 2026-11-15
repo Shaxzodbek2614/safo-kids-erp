@@ -84,6 +84,7 @@ export const addLeadComment = (leadId: string, text: string) => run(api.addLeadC
 export const createContractFromLead = (leadId: string) => run(api.createContractFromLead(leadId));
 export const updateContract = (id: string, p: Parameters<typeof api.updateContract>[1]) => run(api.updateContract(id, p));
 export const updatePerson = (p: Parameters<typeof api.updatePerson>[0]) => run(api.updatePerson(p));
+export const removeUser = (id: string) => run(api.removeUser(id));
 export const saveUser = (p: Parameters<typeof api.saveUser>[0]) => run(api.saveUser(p));
 export const setCoursePrice = (branchId: string, year: number, month: number, price: number) => run(api.setCoursePrice(branchId, year, month, price));
 export const runMonthlyCharges = () => run(api.runMonthlyCharges());

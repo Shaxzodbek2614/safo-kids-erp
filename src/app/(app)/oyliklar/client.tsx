@@ -137,7 +137,7 @@ function Rates() {
   const current = rateFor(db, role, THIS_YEAR, THIS_MONTH);
   const [kind, setKind] = useState<SalaryRate["kind"]>(current?.kind ?? "KPI");
   const [amount, setAmount] = useState("");
-  const staffCount = (r: Role) => db.users.filter((u) => u.role === r).length;
+  const staffCount = (r: Role) => db.users.filter((u) => u.active && u.role === r).length;
 
   return (
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">

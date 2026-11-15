@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Pencil, Plus } from "lucide-react";
-import { runMonthlyCharges, saveBranch, saveDiscountType, saveExpenseCategory, saveGroup, saveLeadSource, saveRoom, requestTelegramTest, saveUser, setCoursePrice, setLessonDays, setTelegramReport, useDb } from "@/lib/data/store";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { removeUser, runMonthlyCharges, saveBranch, saveDiscountType, saveExpenseCategory, saveGroup, saveLeadSource, saveRoom, requestTelegramTest, saveUser, setCoursePrice, setLessonDays, setTelegramReport, useDb } from "@/lib/data/store";
 import { gradePeriods, gradeStats, lookups, THIS_YEAR, TODAY } from "@/lib/data/calc";
 import { MONTHS, money, phone, percent } from "@/lib/format";
 import { THIS_MONTH } from "@/lib/today";
@@ -24,9 +24,10 @@ const WEEKDAYS = ["Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Sh
 const RECIPIENTS = ["Metodist", "Bosh menejer", "Guruh ustozi"];
 
 export default function SettingsPage() {
-  const { db } = useDb();
+  const { db, session } = useDb();
   const L = lookups(db);
   const [tab, setTab] = useState<Tab>("branches");
+  const [removing, setRemoving] = useState<User | null>(null);
   const [branchId, setBranchId] = useState(db.branches[0].id);
   const [editUser, setEditUser] = useState<User | "new" | null>(null);
   const [editPrice, setEditPrice] = useState<{ month: number; price: number } | null>(null);
@@ -78,7 +79,7 @@ export default function SettingsPage() {
         onChange={setTab}
         items={[
           { value: "branches", label: "Filiallar", count: db.branches.length },
-          { value: "users", label: "Foydalanuvchilar", count: db.users.length },
+          { value: "users", label: "Foydalanuvchilar", count: db.users.filter((u) => u.active).length },
           { value: "rooms", label: "Xonalar", count: db.rooms.length },
           { value: "groups", label: "Guruhlar", count: db.groups.length },
           { value: "prices", label: "Oylik narx" },
@@ -132,22 +133,34 @@ export default function SettingsPage() {
               <thead>
                 <tr>
                   <Th>Ism</Th>
+                  <Th />
                   <Th>Lavozim</Th>
                   <Th>Filial</Th>
                   <Th>Telefon</Th>
                   <Th>Email</Th>
                   <Th right>KPI</Th>
-                  <Th />
                 </tr>
               </thead>
               <tbody>
-                {db.users.map((u) => (
+                {db.users
+                  .filter((u) => u.active)
+                  .map((u) => (
                   <tr key={u.id}>
                     <Td>
-                      <span className="flex items-center gap-3">
-                        <Avatar name={u.fullName} className="size-8 text-xs" />
-                        <span className="font-semibold">{u.fullName}</span>
-                      </span>
+                      <button type="button" onClick={() => setEditUser(u)} className="flex items-center gap-3 text-left hover:text-primary">
+                        <Avatar name={u.fullName || "?"} className="size-8 text-xs" />
+                        <span className="font-semibold">{u.fullName || <span className="text-muted">(ismsiz)</span>}</span>
+                      </button>
+                    </Td>
+                    <Td className="whitespace-nowrap">
+                      <Button size="sm" variant="ghost" aria-label={`${u.fullName || "Ismsiz xodim"}ni tahrirlash`} onClick={() => setEditUser(u)}>
+                        <Pencil size={15} aria-hidden="true" />
+                      </Button>
+                      {u.id !== session.userId && (u.role !== "Admin" || session.role === "Admin") && (
+                        <Button size="sm" variant="ghost" className="hover:text-danger" aria-label={`${u.fullName || "Ismsiz xodim"}ni oʻchirish`} onClick={() => setRemoving(u)}>
+                          <Trash2 size={15} aria-hidden="true" />
+                        </Button>
+                      )}
                     </Td>
                     <Td>
                       <Badge tone={u.role === "Admin" ? "danger" : u.role === "Bosh menejer" ? "accent" : u.role.startsWith("Admin") ? "info" : "neutral"}>{u.role}</Badge>
@@ -156,11 +169,6 @@ export default function SettingsPage() {
                     <Td className="num">{phone(u.phone)}</Td>
                     <Td className="text-muted">{u.email ?? "Tizimga kirmaydi"}</Td>
                     <Td right>{u.kpi ? percent(u.kpi) : "—"}</Td>
-                    <Td className="text-right">
-                      <Button size="sm" variant="ghost" aria-label={`${u.fullName}ni tahrirlash`} onClick={() => setEditUser(u)}>
-                        <Pencil size={15} aria-hidden="true" />
-                      </Button>
-                    </Td>
                   </tr>
                 ))}
               </tbody>
@@ -352,6 +360,34 @@ export default function SettingsPage() {
           </>
         )}
       </Card>
+      {removing && (
+        <Modal
+          open
+          onClose={() => setRemoving(null)}
+          title="Xodimni oʻchirish"
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setRemoving(null)}>
+                Bekor qilish
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  removeUser(removing.id);
+                  setRemoving(null);
+                }}
+              >
+                Oʻchirish
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm">
+            <b>{removing.fullName || "Ismsiz xodim"}</b> ({removing.role}) roʻyxatdan olib tashlanadi va tizimga kira olmaydi.
+          </p>
+          <p className="mt-2 text-sm text-muted">Uning eski toʻlov, davomat va oylik yozuvlari oʻchmaydi, ularda ismi koʻrinib turadi.</p>
+        </Modal>
+      )}
       {editUser && <UserForm key={editUser === "new" ? "new" : editUser.id} user={editUser === "new" ? null : editUser} onClose={() => setEditUser(null)} />}
       {editPrice && <NumberForm kind={tab === "days" ? "days" : "price"} branchId={branchId} year={year} month={editPrice.month} value={editPrice.price} onClose={() => setEditPrice(null)} />}
       {edit && <EditForm key={`${edit.kind}:${edit.row?.id ?? "new"}`} edit={edit} onClose={() => setEdit(null)} />}
@@ -368,7 +404,7 @@ function TelegramReport() {
   const [asked, setAsked] = useState(false);
   // Who the report is meant for, and whether each of them has linked Telegram.
   const teacherIds = new Set(db.groups.filter((x) => x.status !== "Nofaol").map((x) => x.teacherId));
-  const targets = db.users.filter((u) => (t.recipients.includes("Metodist") && u.role === "Metodist") || (t.recipients.includes("Bosh menejer") && u.role === "Bosh menejer") || (t.recipients.includes("Guruh ustozi") && teacherIds.has(u.id)));
+  const targets = db.users.filter((u) => u.active).filter((u) => (t.recipients.includes("Metodist") && u.role === "Metodist") || (t.recipients.includes("Bosh menejer") && u.role === "Bosh menejer") || (t.recipients.includes("Guruh ustozi") && teacherIds.has(u.id)));
   if (!g) return <p className="p-5 text-sm text-muted">Guruh yoʻq</p>;
   const p = gradePeriods(TODAY, "week");
   const bars = [
@@ -603,7 +639,7 @@ function EditForm({ edit, onClose }: { edit: Edit; onClose: () => void }) {
   const digits = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value.replace(/\D/g, "") });
   const id = edit.row?.id ?? null;
 
-  const staff = (pick: (role: string) => boolean, current: string) => db.users.filter((u) => pick(u.role) || u.id === current).sort((a, b) => a.fullName.localeCompare(b.fullName));
+  const staff = (pick: (role: string) => boolean, current: string) => db.users.filter((u) => (u.active && pick(u.role)) || u.id === current).sort((a, b) => a.fullName.localeCompare(b.fullName));
   const teachers = staff((x) => x.includes("Ustoz") || x === "Metodist", f.teacherId);
   const supporters = staff((x) => x.includes("Yordamchi"), f.supporterId);
   const rooms = db.rooms.filter((x) => x.branchId === f.branchId);

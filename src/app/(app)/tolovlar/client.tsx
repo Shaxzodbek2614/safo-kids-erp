@@ -24,7 +24,7 @@ export default function PaymentsPage({ month }: { month: number }) {
   const [adding, setAdding] = useState(sp.yangi === "1");
   const [editing, setEditing] = useState<Payment | null>(null);
   const [removing, setRemoving] = useState<Payment | null>(null);
-  const canAdd = paymentCashTypes(session.role).length > 0;
+  const canAdd = paymentCashTypes(session.role, session.userId, db.accounts).length > 0;
   const canEdit = canEditPayments(session.role);
 
   const inMonth = db.payments.filter((p) => scope.includes(p.branchId) && p.year === THIS_YEAR && p.month === month);
@@ -246,14 +246,15 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
   const [contractId, setContractId] = useState(initialContract ?? "");
   const [search, setSearch] = useState("");
   const [amount, setAmount] = useState("");
-  const allowed = paymentCashTypes(session.role);
-  const cashType = allowed[0] ?? "Cash";
+  const allowed = paymentCashTypes(session.role, session.userId, db.accounts);
+  const [cashChoice, setCashChoice] = useState<CashType | null>(null);
+  const cashType = cashChoice && allowed.includes(cashChoice) ? cashChoice : (allowed[0] ?? "Cash");
   const [discountType, setDiscountType] = useState("");
   const [discount, setDiscount] = useState("");
   const [comment, setComment] = useState("");
 
   const c = L.contract.get(contractId);
-  const myAccounts = db.accounts.filter((a) => a.cashType === cashType && (seesAllBranches(session) || a.responsibles.includes(session.userId)));
+  const myAccounts = db.accounts.filter((a) => a.cashType === cashType && a.responsibles.includes(session.userId));
   const [accountId, setAccountId] = useState("");
   const account = myAccounts.find((a) => a.id === accountId) ?? myAccounts[0];
   const maxDiscount = db.discountTypes.find((d) => d.id === discountType)?.maxAmount ?? 0;
@@ -348,8 +349,27 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
           <Field label="Sana" hint={seesAllBranches(session) ? undefined : "Faqat bugungi sana"}>
             {(id) => <Input id={id} value={date(TODAY)} disabled />}
           </Field>
-          <Field label="Pul shakli" hint={cashType === "Cash" ? "Kartani Admin kiritadi" : "Naqdni Administrator+Hisobchi kiritadi"}>
-            {(id) => <Input id={id} value={CASH_LABEL[cashType]} disabled />}
+          <Field label="Pul shakli" hint={allowed.length > 1 ? undefined : "Siz masʼul boʻlgan hisoblar boʻyicha"}>
+            {(id) =>
+              allowed.length > 1 ? (
+                <Select
+                  id={id}
+                  value={cashType}
+                  onChange={(e) => {
+                    setCashChoice(e.target.value as CashType);
+                    setAccountId("");
+                  }}
+                >
+                  {allowed.map((t) => (
+                    <option key={t} value={t}>
+                      {CASH_LABEL[t]}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <Input id={id} value={CASH_LABEL[cashType]} disabled />
+              )
+            }
           </Field>
           <Field label="Hisob (gʻazna)" hint={myAccounts.length ? undefined : "Bu pul shaklida mas'ul hisobingiz yoʻq"}>
             {(id) => (

@@ -215,7 +215,7 @@ export function salaryRows(db: DB, year: number, month: number, branchIds: strin
     .filter((u) => {
       const a = extras.get(`${u.id}-${ym(year, month)}`);
       if (a) return branchIds.includes(a.branchId);
-      return rateFor(db, u.role, year, month) !== null && u.branchIds.some((b) => branchIds.includes(b));
+      return u.active && rateFor(db, u.role, year, month) !== null && u.branchIds.some((b) => branchIds.includes(b));
     })
     .map((user) => {
       const cur = monthFor(user, year, month);

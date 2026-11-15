@@ -103,7 +103,7 @@ export default function DebtsPage() {
                       <a href={`tel:+998${c.fatherPhone}`} aria-label={`${c.fatherName}ga qoʻngʻiroq`} className="inline-flex size-9 items-center justify-center rounded-lg border border-border text-primary hover:bg-primary-soft">
                         <Phone size={16} aria-hidden="true" />
                       </a>
-                      {paymentCashTypes(session.role).length > 0 && (
+                      {paymentCashTypes(session.role, session.userId, db.accounts).length > 0 && (
                         <LinkButton href={`/tolovlar?yangi=1&shartnoma=${c.id}`} size="sm" variant="secondary">
                           Toʻlov
                         </LinkButton>

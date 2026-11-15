@@ -77,13 +77,14 @@ export async function signOut() {
 // ── Payments ─────────────────────────────────────────────────────────────
 export async function addPayment(p: { contractId: string; amount: number; cashType: string; accountId: string; discountTypeId: string | null; discount: number; comment: string | null }) {
   return act(async (u) => {
-    if (!paymentCashTypes(u.role).includes(p.cashType as never)) deny("Bu pul shaklini kiritish huquqi sizda yoʻq");
+    const accounts = await db.select({ cashType: s.accounts.cashType, responsibles: s.accounts.responsibles }).from(s.accounts);
+    if (!paymentCashTypes(u.role, u.id, accounts).includes(p.cashType as never)) deny("Bu pul shaklini kiritish huquqi sizda yoʻq");
     const [c] = await db.select().from(s.contracts).where(eq(s.contracts.id, p.contractId));
     if (!c) deny("Shartnoma topilmadi");
     await inScope(u, c.branchId);
     const [acc] = await db.select().from(s.accounts).where(eq(s.accounts.id, p.accountId));
     if (!acc || acc.cashType !== p.cashType) deny("Hisob notoʻgʻri");
-    if (!seesAll(u) && !acc.responsibles.includes(u.id)) deny("Bu hisobga masʼul emassiz");
+    if (!acc.responsibles.includes(u.id)) deny("Bu hisobga masʼul emassiz");
     let discount = 0;
     if (p.discountTypeId) {
       const [t] = await db.select().from(s.discountTypes).where(eq(s.discountTypes.id, p.discountTypeId));
@@ -440,13 +441,28 @@ export async function saveUser(p: { id: string | null; fullName: string; role: s
     if (phone && phone.length !== 9) deny("Telefon 9 ta raqam boʻlishi kerak");
     if (p.password && p.password.length < 8) deny("Parol kamida 8 belgi boʻlishi kerak");
     const email = clean(p.email)?.toLowerCase() ?? null;
-    const taken = await db.select({ id: s.users.id, phone: s.users.phone, email: s.users.email }).from(s.users).where(or(email ? eq(s.users.email, email) : undefined, phone ? eq(s.users.phone, phone) : undefined));
+    const taken = await db.select({ id: s.users.id, phone: s.users.phone, email: s.users.email }).from(s.users).where(and(eq(s.users.active, true), or(email ? eq(s.users.email, email) : undefined, phone ? eq(s.users.phone, phone) : undefined)));
     if (taken.some((x) => x.id !== p.id)) deny("Bu telefon yoki email boshqa xodimda bor");
     const values = { fullName: fullName as string, role: p.role, branchIds: p.branchIds, phone, email, ...(p.password ? { passwordHash: await hashPassword(p.password) } : {}) };
     const id = p.id ?? newId();
     if (p.id) await db.update(s.users).set(values).where(eq(s.users.id, p.id));
     else await db.insert(s.users).values({ id, ...values });
     await log("users", id, p.id ? "update" : "insert", null, { fullName: values.fullName, role: values.role, branchIds: values.branchIds, passwordChanged: Boolean(p.password) }, u);
+  });
+}
+
+/** Removes a staff member from the list and from the system; their old records stay. */
+export async function removeUser(id: string) {
+  return act(async (u) => {
+    if (!seesAll(u)) deny();
+    if (id === u.id) deny("Oʻzingizni oʻchira olmaysiz");
+    const [target] = await db.select().from(s.users).where(eq(s.users.id, id));
+    if (!target?.active) deny("Xodim topilmadi");
+    if (target.role === "Admin" && u.role !== "Admin") deny("Admin'ni faqat Admin oʻchiradi");
+    // The email is unique; free it so it can be given to someone else.
+    await db.update(s.users).set({ active: false, telegramChatId: null, email: null, passwordHash: null }).where(eq(s.users.id, id));
+    await db.delete(s.sessions).where(eq(s.sessions.userId, id));
+    await log("users", id, "remove", { fullName: target.fullName, role: target.role }, { active: false }, u);
   });
 }
 
