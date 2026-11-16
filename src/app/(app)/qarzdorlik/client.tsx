@@ -1,14 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
-import { Phone } from "lucide-react";
+import { BadgePercent, Phone } from "lucide-react";
 import { useDb } from "@/lib/data/store";
 import { paymentCashTypes } from "@/lib/data/permissions";
 import { branchScope, contractStatus, financeIndex, groupLabel, lookups, studentName, THIS_MONTH } from "@/lib/data/calc";
 import { MONTHS, money, phone } from "@/lib/format";
-import { Badge, Card, Empty, LinkButton, PageHeader, SearchInput, Table, Tabs, Td, Th } from "@/components/ui";
+import { Badge, Button, Card, Empty, LinkButton, PageHeader, SearchInput, Table, Tabs, Td, Th } from "@/components/ui";
 import { ExcelButton } from "@/components/excel-button";
+import { ChargeDiscounts, ContractCard } from "@/components/contract-dialogs";
 
 export default function DebtsPage() {
   const { db, session } = useDb();
@@ -16,6 +16,8 @@ export default function DebtsPage() {
   const L = lookups(db);
   const fin = financeIndex(db);
   const [tab, setTab] = useState<"month" | "total">("month");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [discountId, setDiscountId] = useState<string | null>(null);
   const [q, setQ] = useState("");
 
   const value = (id: string) => (tab === "month" ? fin.get(id)?.monthDebt ?? 0 : fin.get(id)?.debt ?? 0);
@@ -76,9 +78,9 @@ export default function DebtsPage() {
               {rows.slice(0, 300).map((c) => (
                 <tr key={c.id} className="hover:bg-surface-2">
                   <Td>
-                    <Link href={`/shartnomalar/korish?id=${c.id}`} className="font-semibold hover:text-primary">
+                    <button type="button" onClick={() => setOpenId(c.id)} className="text-left font-semibold hover:text-primary">
                       {studentName(L, c.studentId)}
-                    </Link>
+                    </button>
                     <p className="text-xs text-muted">
                       № {c.number} · {L.branch.get(c.branchId)?.name}
                       {contractStatus(c) === "Nofaol" && " · shartnoma yopilgan"}
@@ -103,6 +105,9 @@ export default function DebtsPage() {
                       <a href={`tel:+998${c.fatherPhone}`} aria-label={`${c.fatherName}ga qoʻngʻiroq`} className="inline-flex size-9 items-center justify-center rounded-lg border border-border text-primary hover:bg-primary-soft">
                         <Phone size={16} aria-hidden="true" />
                       </a>
+                      <Button size="sm" variant="secondary" onClick={() => setDiscountId(c.id)}>
+                        <BadgePercent size={15} aria-hidden="true" /> Chegirma
+                      </Button>
                       {paymentCashTypes(session.role, session.userId, db.accounts).length > 0 && (
                         <LinkButton href={`/tolovlar?yangi=1&shartnoma=${c.id}`} size="sm" variant="secondary">
                           Toʻlov
@@ -116,6 +121,14 @@ export default function DebtsPage() {
           </Table>
         )}
       </Card>
+      {(() => {
+        const c = db.contracts.find((x) => x.id === openId);
+        return c ? <ContractCard key={c.id} contract={c} onClose={() => setOpenId(null)} /> : null;
+      })()}
+      {(() => {
+        const c = db.contracts.find((x) => x.id === discountId);
+        return c ? <ChargeDiscounts key={c.id} contract={c} onClose={() => setDiscountId(null)} /> : null;
+      })()}
     </>
   );
 }

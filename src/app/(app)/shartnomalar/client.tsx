@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { useDb } from "@/lib/data/store";
 import { branchScope, contractStatus, financeIndex, groupLabel, lookups, studentName } from "@/lib/data/calc";
@@ -8,6 +7,8 @@ import type { ContractStatus } from "@/lib/data/types";
 import { date, money, phone } from "@/lib/format";
 import { Badge, Card, Empty, PageHeader, SearchInput, Table, Tabs, Td, Th, type Tone } from "@/components/ui";
 import { ExcelButton } from "@/components/excel-button";
+import { ContractCard } from "@/components/contract-dialogs";
+import type { Contract } from "@/lib/data/types";
 
 const TONE: Record<ContractStatus, Tone> = { Faol: "success", Rejada: "info", Nofaol: "neutral" };
 
@@ -18,6 +19,8 @@ export default function ContractsPage() {
   const fin = financeIndex(db);
   const [tab, setTab] = useState<ContractStatus | "all" | "debt">("Faol");
   const [q, setQ] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const opened: Contract | undefined = db.contracts.find((c) => c.id === openId);
 
   const all = db.contracts.filter((c) => scope.includes(c.branchId));
   const count = (s: ContractStatus) => all.filter((c) => contractStatus(c) === s).length;
@@ -67,11 +70,11 @@ export default function ContractsPage() {
                 const f = fin.get(c.id);
                 const st = contractStatus(c);
                 return (
-                  <tr key={c.id} className="hover:bg-surface-2">
+                  <tr key={c.id} className="cursor-pointer hover:bg-surface-2" onClick={() => setOpenId(c.id)}>
                     <Td>
-                      <Link href={`/shartnomalar/korish?id=${c.id}`} className="font-semibold hover:text-primary">
+                      <button type="button" onClick={() => setOpenId(c.id)} className="text-left font-semibold hover:text-primary">
                         {studentName(L, c.studentId)}
-                      </Link>
+                      </button>
                       <p className="text-xs text-muted">
                         № {c.number} · {L.branch.get(c.branchId)?.name}
                         {c.type === "Grant" && " · Grant"}
@@ -100,6 +103,7 @@ export default function ContractsPage() {
           </Table>
         )}
       </Card>
+      {opened && <ContractCard key={opened.id} contract={opened} onClose={() => setOpenId(null)} />}
     </>
   );
 }

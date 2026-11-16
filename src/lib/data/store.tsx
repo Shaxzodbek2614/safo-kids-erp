@@ -82,6 +82,12 @@ export const addLead = (l: Parameters<typeof api.addLead>[0]) => run(api.addLead
 export const setLeadStatus = (id: string, status: string, groupId?: string | null) => run(api.setLeadStatus(id, status, groupId));
 export const addLeadComment = (leadId: string, text: string) => run(api.addLeadComment(leadId, text));
 export const createContractFromLead = (leadId: string) => run(api.createContractFromLead(leadId));
+export const setChargeDiscount = (id: string, discount: number, reason: string | null) => run(api.setChargeDiscount(id, discount, reason));
+export async function contractCharges(contractId: string) {
+  const res = await api.contractCharges(contractId);
+  if (!res.ok) setUi({ error: res.error ?? "Xatolik" });
+  return res.value ?? [];
+}
 export const updateContract = (id: string, p: Parameters<typeof api.updateContract>[1]) => run(api.updateContract(id, p));
 export const updatePerson = (p: Parameters<typeof api.updatePerson>[0]) => run(api.updatePerson(p));
 export const removeUser = (id: string) => run(api.removeUser(id));

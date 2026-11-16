@@ -252,6 +252,10 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
   const [discountType, setDiscountType] = useState("");
   const [discount, setDiscount] = useState("");
   const [comment, setComment] = useState("");
+  const [payDay, setPayDay] = useState(TODAY);
+  // Admin and Bosh menejer may record older payments; the rest up to a month back.
+  const oldest = new Date(Date.parse(TODAY) - (seesAllBranches(session) ? 366 : 31) * 86_400_000).toISOString().slice(0, 10);
+  const dayOk = payDay >= oldest && payDay <= TODAY;
 
   const c = L.contract.get(contractId);
   const myAccounts = db.accounts.filter((a) => a.cashType === cashType && a.responsibles.includes(session.userId));
@@ -259,7 +263,7 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
   const account = myAccounts.find((a) => a.id === accountId) ?? myAccounts[0];
   const maxDiscount = db.discountTypes.find((d) => d.id === discountType)?.maxAmount ?? 0;
   const discountOk = !discountType || Number(discount) <= maxDiscount;
-  const valid = c && Number(amount) > 0 && account && discountOk;
+  const valid = c && Number(amount) > 0 && account && discountOk && dayOk;
   const matches = search
     ? contracts.filter((x) => `${studentName(L, x.studentId)} ${x.number}`.toLowerCase().includes(search.toLowerCase())).slice(0, 6)
     : [];
@@ -271,6 +275,7 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
     setDiscount("");
     setDiscountType("");
     setComment("");
+    setPayDay(TODAY);
   };
 
   return (
@@ -287,7 +292,7 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
             disabled={!valid}
             onClick={() => {
               if (!c || !account) return;
-              addPayment({ contractId: c.id, amount: Number(amount), cashType, accountId: account.id, discountTypeId: discountType || null, discount: Number(discount) || 0, comment: comment || null });
+              addPayment({ contractId: c.id, amount: Number(amount), cashType, accountId: account.id, discountTypeId: discountType || null, discount: Number(discount) || 0, comment: comment || null, date: payDay });
               reset();
               onClose();
             }}
@@ -346,8 +351,8 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Summa (soʻm)">{(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}</Field>
-          <Field label="Sana" hint={seesAllBranches(session) ? undefined : "Faqat bugungi sana"}>
-            {(id) => <Input id={id} value={date(TODAY)} disabled />}
+          <Field label="Sana" hint={payDay === TODAY ? undefined : "Toʻlov shu sananing oyiga yoziladi"}>
+            {(id) => <Input id={id} type="date" min={oldest} max={TODAY} value={payDay} onChange={(e) => setPayDay(e.target.value)} />}
           </Field>
           <Field label="Pul shakli" hint={allowed.length > 1 ? undefined : "Siz masʼul boʻlgan hisoblar boʻyicha"}>
             {(id) =>

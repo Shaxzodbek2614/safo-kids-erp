@@ -319,6 +319,9 @@ export interface Attendance {
   contractId: ID;
   date: string;
   status: string;
+  /** Only on the contract page: teacher of the day and who marked it. */
+  teacherId?: ID | null;
+  createdBy?: ID | null;
 }
 
 export type GradeMark = "Topshirdi" | "Topshirolmadi" | "Kelmadi";
