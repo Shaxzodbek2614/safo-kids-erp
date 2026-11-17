@@ -5,7 +5,7 @@ import { useDb } from "@/lib/data/store";
 import { branchScope, contractStatus, financeIndex, groupLabel, lookups, studentName } from "@/lib/data/calc";
 import type { ContractStatus } from "@/lib/data/types";
 import { date, money, phone } from "@/lib/format";
-import { Badge, Card, Empty, PageHeader, SearchInput, Table, Tabs, Td, Th, type Tone } from "@/components/ui";
+import { Badge, Card, Empty, PageHeader, SearchInput, Select, Table, Tabs, Td, Th, type Tone } from "@/components/ui";
 import { ExcelButton } from "@/components/excel-button";
 import { ContractCard } from "@/components/contract-dialogs";
 import type { Contract } from "@/lib/data/types";
@@ -20,12 +20,27 @@ export default function ContractsPage() {
   const [tab, setTab] = useState<ContractStatus | "all" | "debt">("Faol");
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
+  const [teacherId, setTeacherId] = useState("");
+  const [groupId, setGroupId] = useState("");
   const opened: Contract | undefined = db.contracts.find((c) => c.id === openId);
 
-  const all = db.contracts.filter((c) => scope.includes(c.branchId));
+  // Teacher filter: the groups a person leads or assists, then their children.
+  const groupsInScope = db.groups.filter((g) => scope.includes(g.branchId));
+  const people = (pick: "teacherId" | "supporterId") =>
+    [...new Set(groupsInScope.map((g) => g[pick]).filter((x): x is string => Boolean(x)))]
+      .map((id) => L.user.get(id))
+      .filter((u): u is NonNullable<typeof u> => Boolean(u))
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+  const teachers = people("teacherId");
+  const assistants = people("supporterId").filter((u) => !teachers.some((t) => t.id === u.id));
+  const theirGroups = teacherId ? groupsInScope.filter((g) => g.teacherId === teacherId || g.supporterId === teacherId) : [];
+  const groupFilter = teacherId ? (groupId && theirGroups.some((g) => g.id === groupId) ? [groupId] : theirGroups.map((g) => g.id)) : null;
+
+  const all = db.contracts.filter((c) => scope.includes(c.branchId) && (!groupFilter || (c.groupId !== null && groupFilter.includes(c.groupId))));
   const count = (s: ContractStatus) => all.filter((c) => contractStatus(c) === s).length;
+  const byTab = (c: Contract) => (tab === "all" ? true : tab === "debt" ? (fin.get(c.id)?.debt ?? 0) > 0 : contractStatus(c) === tab);
   const rows = all
-    .filter((c) => (tab === "all" ? true : tab === "debt" ? (fin.get(c.id)?.debt ?? 0) > 0 : contractStatus(c) === tab))
+    .filter(byTab)
     .filter((c) => !q || `${studentName(L, c.studentId)} ${c.number} ${c.fatherName} ${c.fatherPhone}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => b.startDate.localeCompare(a.startDate));
 
@@ -46,9 +61,72 @@ export default function ContractsPage() {
       />
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
-          <SearchInput value={q} onChange={setQ} placeholder="Ism, raqam yoki telefon" />
+          <div className="flex flex-wrap items-center gap-3">
+            <SearchInput value={q} onChange={setQ} placeholder="Ism, raqam yoki telefon" />
+            <label htmlFor="teacher" className="sr-only">
+              Ustoz
+            </label>
+            <Select
+              id="teacher"
+              value={teacherId}
+              onChange={(e) => {
+                setTeacherId(e.target.value);
+                setGroupId("");
+              }}
+              className="w-60"
+            >
+              <option value="">Barcha ustozlar</option>
+              <optgroup label="Ustozlar">
+                {teachers.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.fullName}
+                  </option>
+                ))}
+              </optgroup>
+              {assistants.length > 0 && (
+                <optgroup label="Yordamchilar">
+                  {assistants.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </Select>
+          </div>
           <p className="text-sm text-muted">{rows.length} ta shartnoma</p>
         </div>
+        {teacherId && (
+          <div className="flex flex-wrap gap-2 border-b border-border px-4 py-3">
+            {theirGroups.length === 0 && <p className="text-sm text-muted">Bu xodimga guruh biriktirilmagan</p>}
+            {theirGroups.length > 1 && (
+              <button
+                type="button"
+                aria-pressed={!groupId}
+                onClick={() => setGroupId("")}
+                className={`h-9 rounded-lg border px-3 text-sm font-semibold ${!groupId ? "border-primary bg-primary-soft text-primary-ink" : "border-border-strong text-muted"}`}
+              >
+                Barcha guruhlari
+              </button>
+            )}
+            {theirGroups.map((g) => {
+              const n = db.contracts.filter((c) => c.groupId === g.id && byTab(c)).length;
+              const on = groupId === g.id || theirGroups.length === 1;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setGroupId(g.id)}
+                  className={`h-9 rounded-lg border px-3 text-sm font-semibold ${on ? "border-primary bg-primary-soft text-primary-ink" : "border-border-strong text-muted"}`}
+                >
+                  {g.name} · {L.branch.get(g.branchId)?.name}
+                  {g.supporterId === teacherId && g.teacherId !== teacherId ? " (yordamchi)" : ""} <span className="num">({n})</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         {rows.length === 0 ? (
           <Empty title="Shartnoma topilmadi" />
         ) : (
