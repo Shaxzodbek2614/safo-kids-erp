@@ -4,6 +4,7 @@ import { useState } from "react";
 import { updatePerson, useDb } from "@/lib/data/store";
 import { ADDRESSES, type Lead, type Student } from "@/lib/data/types";
 import { cn, phoneDigits } from "@/lib/format";
+import { seesAllBranches } from "@/lib/data/calc";
 import { Button, Field, Input, Modal, Select } from "@/components/ui";
 
 interface Contact {
@@ -16,7 +17,7 @@ interface Contact {
 
 /** Edits a child and the parents' contacts. Opened from a lead or a contract. */
 export function PersonForm({ student, contact, lead, onClose }: { student: Student; contact: Contact; lead?: Lead; onClose: () => void }) {
-  const { db } = useDb();
+  const { db, session } = useDb();
   const [f, setF] = useState({
     first: student.firstName,
     last: student.lastName,
@@ -27,6 +28,7 @@ export function PersonForm({ student, contact, lead, onClose }: { student: Stude
     fphone: contact.fatherPhone,
     mother: contact.motherName,
     mphone: contact.motherPhone,
+    branch: lead?.branchId ?? student.branchId,
     source: lead?.sourceId ?? "",
     age: String(lead?.ageGroup ?? ""),
     demo: lead?.demoDate ?? "",
@@ -36,6 +38,8 @@ export function PersonForm({ student, contact, lead, onClose }: { student: Stude
   const phoneOk = (v: string, need: boolean) => (v === "" ? !need : /^\d{9}$/.test(v));
   const valid = f.first.trim().length >= 2 && phoneOk(f.fphone, true) && phoneOk(f.mphone, false);
   // Imported addresses are free text; keep the current one selectable.
+  const me = db.users.find((u) => u.id === session.userId);
+  const branches = db.branches.filter((b) => b.id === f.branch || seesAllBranches(session) || me?.branchIds.includes(b.id));
   const addresses = ADDRESSES.includes(f.address as never) || !f.address ? ADDRESSES : [f.address, ...ADDRESSES];
 
   return (
@@ -63,7 +67,7 @@ export function PersonForm({ student, contact, lead, onClose }: { student: Stude
                 fatherPhone: f.fphone,
                 motherName: f.mother,
                 motherPhone: f.mphone,
-                lead: lead ? { sourceId: f.source || null, ageGroup: Number(f.age) || 0, demoDate: f.demo || null } : undefined,
+                lead: lead ? { sourceId: f.source || null, ageGroup: Number(f.age) || 0, demoDate: f.demo || null, branchId: f.branch } : undefined,
               });
               onClose();
             }}
@@ -105,6 +109,17 @@ export function PersonForm({ student, contact, lead, onClose }: { student: Stude
         </Field>
         {lead && (
           <>
+            <Field label="Filial" hint={f.branch !== lead.branchId && lead.groupId ? "Eski filialdagi guruh olib tashlanadi" : undefined}>
+              {(id) => (
+                <Select id={id} value={f.branch} onChange={set("branch")}>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
             <Field label="Manba">
               {(id) => (
                 <Select id={id} value={f.source} onChange={set("source")}>

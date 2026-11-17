@@ -297,7 +297,7 @@ export async function updatePerson(p: {
   fatherPhone: string;
   motherName: string;
   motherPhone: string;
-  lead?: { sourceId: string | null; ageGroup: number; demoDate: string | null };
+  lead?: { sourceId: string | null; ageGroup: number; demoDate: string | null; branchId?: string };
 }) {
   return act(async (u) => {
     if (!isOffice(u.role)) deny();
@@ -318,12 +318,27 @@ export async function updatePerson(p: {
     const contact = { fatherName: p.fatherName.trim(), motherName: p.motherName.trim(), fatherPhone: phone9(p.fatherPhone, true), motherPhone: phone9(p.motherPhone, false), address: p.address.trim() };
     const student = { firstName: firstName as string, lastName: p.lastName.trim(), gender: p.gender, birthDate };
     const lead = p.lead ? { sourceId: p.lead.sourceId || null, ageGroup: whole(p.lead.ageGroup, 0, 18, "Yosh"), demoDate: day(p.lead.demoDate) } : null;
+    // Moving a lead to another branch: the child follows; a group from the old branch is dropped.
+    const move = p.lead?.branchId && p.lead.branchId !== st.branchId ? p.lead.branchId : null;
+    if (move) {
+      await inScope(u, move);
+      const [b] = await db.select({ id: s.branches.id }).from(s.branches).where(eq(s.branches.id, move));
+      if (!b) deny("Filial topilmadi");
+    }
     await db.transaction(async (tx) => {
-      await tx.update(s.students).set({ ...student, updatedBy: u.id }).where(eq(s.students.id, st.id));
+      await tx.update(s.students).set({ ...student, ...(move ? { branchId: move } : {}), updatedBy: u.id }).where(eq(s.students.id, st.id));
       await tx.update(s.leads).set({ ...contact, ...(lead ?? {}), updatedBy: u.id }).where(eq(s.leads.studentId, st.id));
+      if (move) {
+        const moved = await tx.update(s.leads).set({ branchId: move }).where(eq(s.leads.studentId, st.id)).returning({ id: s.leads.id, groupId: s.leads.groupId });
+        for (const l of moved) {
+          if (!l.groupId) continue;
+          const [g] = await tx.select({ branchId: s.groups.branchId }).from(s.groups).where(eq(s.groups.id, l.groupId));
+          if (g?.branchId !== move) await tx.update(s.leads).set({ groupId: null }).where(eq(s.leads.id, l.id));
+        }
+      }
       await tx.update(s.contracts).set({ ...contact, updatedBy: u.id }).where(eq(s.contracts.studentId, st.id));
     });
-    await log("students", st.id, "update", { firstName: st.firstName, lastName: st.lastName, gender: st.gender, birthDate: st.birthDate }, { ...student, ...contact, ...(lead ?? {}) }, u);
+    await log("students", st.id, "update", { firstName: st.firstName, lastName: st.lastName, gender: st.gender, birthDate: st.birthDate }, { ...student, ...contact, ...(lead ?? {}), ...(move ? { branchId: move } : {}) }, u);
   });
 }
 
