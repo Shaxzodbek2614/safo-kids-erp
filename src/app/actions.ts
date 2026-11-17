@@ -15,6 +15,7 @@ import { allowedBranches, allowedGroupIds, seesAll } from "@/lib/server/load";
 import { hashPassword } from "@/lib/server/password";
 import { login, loginWithTelegram, logout, requireUser, type SessionUser } from "@/lib/server/session";
 import { todayIso } from "@/lib/today";
+import { phoneDigits } from "@/lib/format";
 
 class Denied extends Error {}
 const deny = (msg = "Bu amal uchun ruxsat yoʻq"): never => {
@@ -272,7 +273,9 @@ export async function addLead(l: { branchId: string; firstName: string; lastName
     if (!isOffice(u.role)) deny();
     await inScope(u, l.branchId);
     if (l.firstName.trim().length < 3 || l.lastName.trim().length < 3) deny("Ism va familiya kamida 3 harf boʻlishi kerak");
-    if (!/^\d{9}$/.test(l.fatherPhone)) deny("Telefon 9 ta raqam boʻlishi kerak");
+    l = { ...l, fatherPhone: phoneDigits(l.fatherPhone), motherPhone: phoneDigits(l.motherPhone ?? "") };
+    if (!/^\d{9}$/.test(l.fatherPhone)) deny("Otasining telefoni 9 ta raqam boʻlishi kerak");
+    if (l.motherPhone && !/^\d{9}$/.test(l.motherPhone)) deny("Onasining telefoni 9 ta raqam boʻlishi kerak");
     if (!LEAD_STATUSES.slice(0, 4).includes(l.status as LeadStatus)) deny();
     const studentId = newId();
     await db.transaction(async (tx) => {
@@ -486,6 +489,21 @@ export async function markAttendance(groupId: string, contractId: string, date: 
       .insert(s.attendance)
       .values({ id: newId(), groupId, contractId, date, status, teacherId: u.id, createdBy: u.id })
       .onConflictDoUpdate({ target: [s.attendance.groupId, s.attendance.contractId, s.attendance.date], set: { status } });
+  });
+}
+
+/** Izoh on a child's attendance mark; the day must be marked first. */
+export async function setAttendanceComment(groupId: string, contractId: string, date: string, comment: string | null) {
+  return act(async (u) => {
+    await ownGroup(u, groupId);
+    const text = clean(comment);
+    if (text && text.length > 500) deny("Izoh juda uzun");
+    const rows = await db
+      .update(s.attendance)
+      .set({ comment: text })
+      .where(and(eq(s.attendance.groupId, groupId), eq(s.attendance.contractId, contractId), eq(s.attendance.date, date)))
+      .returning({ id: s.attendance.id });
+    if (!rows.length) deny("Avval keldi yoki kelmadi deb belgilang");
   });
 }
 

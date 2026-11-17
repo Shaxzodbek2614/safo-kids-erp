@@ -411,6 +411,8 @@ export const attendance = pgTable(
     date: date("date", { mode: "string" }).notNull(),
     status: text("status").notNull(),
     teacherId: text("teacher_id"),
+    /** Izoh, e.g. why the child was absent (AppSheet's Attendance.Comment). */
+    comment: text("comment"),
     createdBy: text("created_by"),
   },
   (t) => [uniqueIndex("attendance_uq").on(t.groupId, t.contractId, t.date), index("attendance_date").on(t.date), index("attendance_contract").on(t.contractId)],

@@ -69,6 +69,7 @@ export default function AbsentPage() {
                   <Th>Tarbiyachi</Th>
                   <Th>Guruh</Th>
                   <Th>Sana</Th>
+                  <Th>Izoh</Th>
                   <Th>Qoʻshdi</Th>
                 </tr>
               </thead>
@@ -93,6 +94,7 @@ export default function AbsentPage() {
                       <Td>{L.user.get(a.teacherId ?? g?.teacherId)?.fullName ?? "—"}</Td>
                       <Td className="text-muted">{g?.name ?? "—"}</Td>
                       <Td className="num">{date(a.date)}</Td>
+                      <Td className="max-w-64">{a.comment ?? <span className="text-muted">—</span>}</Td>
                       <Td className="text-muted">{L.user.get(a.createdBy)?.fullName ?? "—"}</Td>
                     </tr>
                   );

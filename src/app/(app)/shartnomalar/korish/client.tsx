@@ -177,6 +177,7 @@ export default function ContractPage() {
                     <Th>Status</Th>
                     <Th>Tarbiyachi</Th>
                     <Th>Guruh</Th>
+                    <Th>Izoh</Th>
                     <Th>Qoʻshdi</Th>
                   </tr>
                 </thead>
@@ -189,6 +190,7 @@ export default function ContractPage() {
                       </Td>
                       <Td>{L.user.get(a.teacherId ?? L.group.get(a.groupId)?.teacherId)?.fullName ?? "—"}</Td>
                       <Td className="text-muted">{L.group.get(a.groupId)?.name ?? "—"}</Td>
+                      <Td className="max-w-64">{a.comment ?? <span className="text-muted">—</span>}</Td>
                       <Td className="text-muted">{L.user.get(a.createdBy)?.fullName ?? "—"}</Td>
                     </tr>
                   ))}

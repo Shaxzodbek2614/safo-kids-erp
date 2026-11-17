@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { updatePerson, useDb } from "@/lib/data/store";
 import { ADDRESSES, type Lead, type Student } from "@/lib/data/types";
-import { cn } from "@/lib/format";
+import { cn, phoneDigits } from "@/lib/format";
 import { Button, Field, Input, Modal, Select } from "@/components/ui";
 
 interface Contact {
@@ -32,7 +32,7 @@ export function PersonForm({ student, contact, lead, onClose }: { student: Stude
     demo: lead?.demoDate ?? "",
   });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const digits = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value.replace(/\D/g, "").slice(0, 9) });
+  const digits = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: phoneDigits(e.target.value) });
   const phoneOk = (v: string, need: boolean) => (v === "" ? !need : /^\d{9}$/.test(v));
   const valid = f.first.trim().length >= 2 && phoneOk(f.fphone, true) && phoneOk(f.mphone, false);
   // Imported addresses are free text; keep the current one selectable.

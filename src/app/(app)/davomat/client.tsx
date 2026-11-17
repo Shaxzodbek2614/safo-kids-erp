@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Check, CheckCheck, UserX, X } from "lucide-react";
-import { markAttendance, markStaffAttendance, useDb } from "@/lib/data/store";
+import { Check, CheckCheck, MessageSquare, UserX, X } from "lucide-react";
+import { markAttendance, markStaffAttendance, setAttendanceComment, useDb } from "@/lib/data/store";
 import { canMarkStaff } from "@/lib/data/permissions";
 import { groupRoster, lookups, rateFor, SCHOOL_DAYS_DESC, studentName, visibleGroups } from "@/lib/data/calc";
 import { cn, date, money, percent } from "@/lib/format";
-import { Avatar, Badge, Button, Card, CardHeader, Empty, LinkButton, PageHeader, Progress } from "@/components/ui";
+import { Avatar, Badge, Button, Card, CardHeader, Empty, Input, LinkButton, PageHeader, Progress } from "@/components/ui";
 import { SessionPicker } from "@/components/session-picker";
 
 function MarkButtons({ label, value, onChange }: { label: string; value: string | undefined; onChange: (v: "1" | "X" | null) => void }) {
@@ -48,11 +48,14 @@ export default function AttendancePage() {
   const groups = visibleGroups(db, session);
   const [groupId, setGroupId] = useState(typeof sp.guruh === "string" ? sp.guruh : groups[0]?.id ?? "");
   const [day, setDay] = useState(SCHOOL_DAYS_DESC[0]);
+  const [noteFor, setNoteFor] = useState<string | null>(null);
+  const [noteText, setNoteText] = useState("");
   const g = groups.find((x) => x.id === groupId) ?? groups[0];
   if (!g) return <Empty title="Sizga biriktirilgan guruh yoʻq" />;
 
   const roster = groupRoster(db, g.id, day).sort((a, b) => studentName(L, a.studentId).localeCompare(studentName(L, b.studentId)));
   const marks = new Map(db.attendance.filter((a) => a.groupId === g.id && a.date === day).map((a) => [a.contractId, a.status]));
+  const notes = new Map(db.attendance.filter((a) => a.groupId === g.id && a.date === day && a.comment).map((a) => [a.contractId, a.comment as string]));
   const came = roster.filter((c) => marks.get(c.id) === "1").length;
   const absent = roster.filter((c) => marks.get(c.id) === "X").length;
   const left = roster.length - came - absent;
@@ -146,13 +149,47 @@ export default function AttendancePage() {
                 const m = marks.get(c.id);
                 const name = studentName(L, c.studentId);
                 return (
-                  <li key={c.id} className="flex items-center gap-3 px-4 py-3 sm:px-5">
-                    <Avatar name={name} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block font-semibold leading-snug break-words">{name}</span>
-                      <span className="block text-xs text-muted">{m === "1" ? "Keldi" : m === "X" ? "Kelmadi" : "Belgilanmagan"}</span>
-                    </span>
-                    <MarkButtons label={`${name} davomati`} value={m} onChange={(v) => markAttendance(g.id, c.id, day, v)} />
+                  <li key={c.id} className="px-4 py-3 sm:px-5">
+                    <div className="flex items-center gap-3">
+                      <Avatar name={name} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-semibold leading-snug break-words">{name}</span>
+                        <span className="block text-xs text-muted">{m === "1" ? "Keldi" : m === "X" ? "Kelmadi" : "Belgilanmagan"}</span>
+                        {notes.get(c.id) && noteFor !== c.id && <span className="mt-0.5 block text-xs italic text-text">“{notes.get(c.id)}”</span>}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!m}
+                        title={m ? "Izoh" : "Avval belgilang"}
+                        aria-label={`${name}: izoh`}
+                        onClick={() => {
+                          setNoteFor(noteFor === c.id ? null : c.id);
+                          setNoteText(notes.get(c.id) ?? "");
+                        }}
+                        className={cn("inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-border text-muted enabled:hover:bg-surface-2 disabled:opacity-30", notes.get(c.id) && "border-primary text-primary")}
+                      >
+                        <MessageSquare size={16} aria-hidden="true" />
+                      </button>
+                      <MarkButtons label={`${name} davomati`} value={m} onChange={(v) => markAttendance(g.id, c.id, day, v)} />
+                    </div>
+                    {noteFor === c.id && (
+                      <form
+                        className="mt-2 flex gap-2 sm:pl-[52px]"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          setAttendanceComment(g.id, c.id, day, noteText.trim() || null);
+                          setNoteFor(null);
+                        }}
+                      >
+                        <label htmlFor={`note-${c.id}`} className="sr-only">
+                          Izoh
+                        </label>
+                        <Input id={`note-${c.id}`} autoFocus value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder="Masalan, kasal, ota-onasi ogohlantirdi" maxLength={500} />
+                        <Button type="submit" size="md">
+                          Saqlash
+                        </Button>
+                      </form>
+                    )}
                   </li>
                 );
               })}

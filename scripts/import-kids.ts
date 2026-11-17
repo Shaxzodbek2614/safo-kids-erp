@@ -379,7 +379,7 @@ async function main() {
       continue;
     }
     const date = day(a.Date)!;
-    att.set(`${a.GroupID}|${contractId}|${date}`, { id: String(a.AttendanceID), groupId: String(a.GroupID), contractId, date, status: txt(a.Status), teacherId: str(a.TeacherID), createdBy: who(a.CreatedBy) });
+    att.set(`${a.GroupID}|${contractId}|${date}`, { id: String(a.AttendanceID), groupId: String(a.GroupID), contractId, date, status: txt(a.Status), teacherId: str(a.TeacherID), comment: str(a.Comment), createdBy: who(a.CreatedBy) });
   }
   note(`Davomat: ${attOrphans} ta yozuv oʻchirilgan shartnomalarga tegishli, ${attRows.length - attOrphans - att.size} ta takroriy yozuv birlashtirildi`);
   await insert(s.attendance, [...att.values()]);

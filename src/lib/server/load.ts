@@ -377,7 +377,7 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
 
   const groupsCond = (c: typeof s.attendance.groupId) => (groupIds.length ? inArray(c, groupIds) : sql`false`);
   if (has("attendance")) {
-    const base = { id: s.attendance.id, groupId: s.attendance.groupId, contractId: s.attendance.contractId, date: s.attendance.date, status: s.attendance.status };
+    const base = { id: s.attendance.id, groupId: s.attendance.groupId, contractId: s.attendance.contractId, date: s.attendance.date, status: s.attendance.status, comment: s.attendance.comment };
     // One child's page lists who marked each day; the group pages do not need it.
     data.attendance = await db
       .select(opts.contractId ? { ...base, teacherId: s.attendance.teacherId, createdBy: s.attendance.createdBy } : base)
@@ -385,7 +385,7 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
       .where(and(groupsCond(s.attendance.groupId), opts.contractId ? eq(s.attendance.contractId, opts.contractId) : undefined, opts.since ? gte(s.attendance.date, opts.since) : undefined));
   } else if (has("absences")) {
     data.attendance = await db
-      .select({ id: s.attendance.id, groupId: s.attendance.groupId, contractId: s.attendance.contractId, date: s.attendance.date, status: s.attendance.status, teacherId: s.attendance.teacherId, createdBy: s.attendance.createdBy })
+      .select({ id: s.attendance.id, groupId: s.attendance.groupId, contractId: s.attendance.contractId, date: s.attendance.date, status: s.attendance.status, teacherId: s.attendance.teacherId, createdBy: s.attendance.createdBy, comment: s.attendance.comment })
       .from(s.attendance)
       .where(and(groupsCond(s.attendance.groupId), eq(s.attendance.status, "X"), opts.since ? gte(s.attendance.date, opts.since) : undefined));
   } else if (has("latestAttendance")) {

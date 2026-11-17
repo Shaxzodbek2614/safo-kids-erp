@@ -6,7 +6,7 @@ import { FileSignature, MessageSquare, Pencil, Phone, Plus } from "lucide-react"
 import { addLead, addLeadComment, createContractFromLead, setLeadStatus, uploadLeadCertificate, useDb } from "@/lib/data/store";
 import { branchScope, groupLabel, lookups, studentName, TODAY } from "@/lib/data/calc";
 import { ADDRESSES, LEAD_STATUSES, type Lead, type LeadStatus } from "@/lib/data/types";
-import { cn, date, phone } from "@/lib/format";
+import { cn, date, phone, phoneDigits } from "@/lib/format";
 import { PersonForm } from "@/components/person-form";
 import { Badge, Button, Card, CertificatePreview, Empty, Field, Input, Modal, PageHeader, SearchInput, Select, Table, Tabs, Td, Textarea, Th, type Tone } from "@/components/ui";
 import { ExcelButton } from "@/components/excel-button";
@@ -292,7 +292,9 @@ function NewLead({ open, onClose }: { open: boolean; onClose: () => void }) {
   const empty = { branchId: branches[0]?.id ?? "", first: "", last: "", gender: "Erkak", age: "3", address: ADDRESSES[0], source: db.leadSources[0].id, father: "", fphone: "", mother: "", mphone: "", status: LEAD_STATUSES[0] as LeadStatus };
   const [f, setF] = useState(empty);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const valid = f.first.length >= 3 && f.last.length >= 3 && /^\d{9}$/.test(f.fphone);
+  const setPhone = (k: "fphone" | "mphone") => (e: { target: { value: string } }) => setF({ ...f, [k]: phoneDigits(e.target.value) });
+  const nameOk = (v: string) => v.trim().length >= 3;
+  const valid = nameOk(f.first) && nameOk(f.last) && /^\d{9}$/.test(f.fphone) && (!f.mphone || /^\d{9}$/.test(f.mphone));
 
   return (
     <Modal
@@ -382,10 +384,10 @@ function NewLead({ open, onClose }: { open: boolean; onClose: () => void }) {
         </Field>
         <Field label="Otasining ismi">{(id) => <Input id={id} value={f.father} onChange={set("father")} />}</Field>
         <Field label="Otasining telefoni" hint="9 ta raqam, masalan 901234567">
-          {(id) => <Input id={id} inputMode="numeric" value={f.fphone} onChange={set("fphone")} className={cn(f.fphone && !/^\d{9}$/.test(f.fphone) && "border-danger")} />}
+          {(id) => <Input id={id} inputMode="numeric" value={f.fphone} onChange={setPhone("fphone")} className={cn(f.fphone && !/^\d{9}$/.test(f.fphone) && "border-danger")} />}
         </Field>
         <Field label="Onasining ismi">{(id) => <Input id={id} value={f.mother} onChange={set("mother")} />}</Field>
-        <Field label="Onasining telefoni">{(id) => <Input id={id} inputMode="numeric" value={f.mphone} onChange={set("mphone")} />}</Field>
+        <Field label="Onasining telefoni">{(id) => <Input id={id} inputMode="numeric" value={f.mphone} onChange={setPhone("mphone")} className={cn(f.mphone && !/^\d{9}$/.test(f.mphone) && "border-danger")} />}</Field>
       </div>
       <p className="mt-4 text-xs text-muted">Qoʻshilgan sana: {date(TODAY)}</p>
     </Modal>

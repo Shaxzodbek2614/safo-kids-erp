@@ -124,6 +124,15 @@ export function markAttendance(groupId: string, contractId: string, date: string
   return run(api.markAttendance(groupId, contractId, date, status));
 }
 
+export function setAttendanceComment(groupId: string, contractId: string, date: string, comment: string | null) {
+  if (live) {
+    const a = live.db.attendance.find((x) => x.groupId === groupId && x.contractId === contractId && x.date === date);
+    if (a) a.comment = comment;
+    live.rerender();
+  }
+  return run(api.setAttendanceComment(groupId, contractId, date, comment));
+}
+
 export function markStaffAttendance(groupId: string, userId: string, date: string, status: "1" | "X" | null) {
   if (live) {
     const xs = live.db.staffAttendance;

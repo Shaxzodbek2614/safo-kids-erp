@@ -68,3 +68,10 @@ export function initials(name: string): string {
 export function cn(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
 }
+
+/** What a phone field keeps: digits only, without the +998 prefix, at most 9. Pasted "+998 90 123 45 67" becomes "901234567". */
+export function phoneDigits(v: string): string {
+  let d = v.replace(/\D/g, "");
+  if (d.length > 9 && d.startsWith("998")) d = d.slice(3);
+  return d.slice(0, 9);
+}
