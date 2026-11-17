@@ -6,7 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { useDb } from "@/lib/data/store";
 import { canSee, NAV } from "@/components/shell/nav";
 import { branchScope, lookups, studentName } from "@/lib/data/calc";
-import { MONTHS, cn, date } from "@/lib/format";
+import { cn, date } from "@/lib/format";
 import { Card, Empty, PageHeader, SearchInput, Table, Td, Th } from "@/components/ui";
 
 export default function AbsentPage() {
@@ -46,14 +46,14 @@ export default function AbsentPage() {
         <ArrowLeft size={16} aria-hidden="true" /> Davomat
       </Link>
       <PageHeader title="Kelmaganlar" subtitle="Oxirgi 90 kunda kelmagan bolalar, kunlar boʻyicha" />
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[14rem_1fr]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[11rem_minmax(0,1fr)]">
         <Card className="h-fit p-2">
           <nav aria-label="Kunlar" className="flex max-h-[70vh] flex-col gap-0.5 overflow-y-auto">
             {dayButton(null, "Barchasi", absent.length)}
-            {days.map(([d, n]) => dayButton(d, `${date(d)} · ${MONTHS[Number(d.slice(5, 7)) - 1].slice(0, 3)}`, n))}
+            {days.map(([d, n]) => dayButton(d, date(d), n))}
           </nav>
         </Card>
-        <Card>
+        <Card className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
             <SearchInput value={q} onChange={setQ} placeholder="Bola ismi boʻyicha" />
             <p className="text-sm text-muted">{rows.length} ta</p>
@@ -65,11 +65,9 @@ export default function AbsentPage() {
               <thead>
                 <tr>
                   <Th>Tarbiyalanuvchi</Th>
-                  <Th>Filial</Th>
-                  <Th>Tarbiyachi</Th>
-                  <Th>Guruh</Th>
                   <Th>Sana</Th>
                   <Th>Izoh</Th>
+                  <Th>Guruh, tarbiyachi</Th>
                   <Th>Qoʻshdi</Th>
                 </tr>
               </thead>
@@ -90,12 +88,15 @@ export default function AbsentPage() {
                           "—"
                         )}
                       </Td>
-                      <Td>{L.branch.get(g?.branchId)?.name}</Td>
-                      <Td>{L.user.get(a.teacherId ?? g?.teacherId)?.fullName ?? "—"}</Td>
-                      <Td className="text-muted">{g?.name ?? "—"}</Td>
-                      <Td className="num">{date(a.date)}</Td>
-                      <Td className="max-w-64">{a.comment ?? <span className="text-muted">—</span>}</Td>
-                      <Td className="text-muted">{L.user.get(a.createdBy)?.fullName ?? "—"}</Td>
+                      <Td className="num whitespace-nowrap">{date(a.date)}</Td>
+                      <Td className="w-48 max-w-48 whitespace-normal">{a.comment ? <span className="font-medium">{a.comment}</span> : <span className="text-muted">—</span>}</Td>
+                      <Td>
+                        <span className="block">
+                          {g?.name ?? "—"} <span className="text-muted">· {L.branch.get(g?.branchId)?.name}</span>
+                        </span>
+                        <span className="block text-xs text-muted">{L.user.get(a.teacherId ?? g?.teacherId)?.fullName ?? ""}</span>
+                      </Td>
+                      <Td className="text-xs text-muted">{L.user.get(a.createdBy)?.fullName ?? "—"}</Td>
                     </tr>
                   );
                 })}
