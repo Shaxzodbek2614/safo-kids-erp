@@ -15,7 +15,10 @@ const TONE: Record<ContractStatus, Tone> = { Faol: "success", Rejada: "info", No
 
 /** Group, dates and Faol/Nofaol of a contract. Closing sets the end date to today unless another is picked. */
 export function EditContract({ contract, onClose }: { contract: Contract; onClose: () => void }) {
-  const { db } = useDb();
+  const { db, session } = useDb();
+  const me = db.users.find((u) => u.id === session.userId);
+  const [branchId, setBranchId] = useState(contract.branchId);
+  const branches = db.branches.filter((b) => b.id === contract.branchId || seesAllBranches(session) || me?.branchIds.includes(b.id));
   const closed = Boolean(contract.endDate && contract.endDate <= TODAY);
   const [active, setActive] = useState(!closed);
   const [groupId, setGroupId] = useState(contract.groupId ?? "");
@@ -23,7 +26,7 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
   const [endDate, setEndDate] = useState(contract.endDate ?? "");
   const [stopReason, setStopReason] = useState(contract.stopReason ?? "");
   const [comment, setComment] = useState(contract.comment ?? "");
-  const groups = db.groups.filter((g) => g.branchId === contract.branchId && (g.status !== "Nofaol" || g.id === contract.groupId));
+  const groups = db.groups.filter((g) => g.branchId === branchId && (g.status !== "Nofaol" || g.id === contract.groupId));
   const end = active ? (endDate > TODAY ? endDate : "") : endDate || TODAY;
   const valid = Boolean(startDate) && (!end || (end >= startDate && stopReason));
 
@@ -40,7 +43,7 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
           <Button
             disabled={!valid}
             onClick={() => {
-              updateContract(contract.id, { groupId: groupId || null, startDate, endDate: end || null, stopReason: end ? stopReason : null, comment: comment.trim() || null });
+              updateContract(contract.id, { branchId, groupId: groupId || null, startDate, endDate: end || null, stopReason: end ? stopReason : null, comment: comment.trim() || null });
               onClose();
             }}
           >
@@ -55,6 +58,28 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
             <Select id={id} value={active ? "Faol" : "Nofaol"} onChange={(e) => setActive(e.target.value === "Faol")}>
               <option value="Faol">Faol — bola bogʻchaga qatnaydi</option>
               <option value="Nofaol">Nofaol — shartnoma yopilgan</option>
+            </Select>
+          )}
+        </Field>
+        <Field
+          label="Filial"
+          className="sm:col-span-2"
+          hint={branchId !== contract.branchId ? "Shartnoma, uning oylik summalari va toʻlovlari shu filialga oʻtadi. Bola boshqa filialga koʻchsa, eskisini yopib yangi shartnoma tuzing." : undefined}
+        >
+          {(id) => (
+            <Select
+              id={id}
+              value={branchId}
+              onChange={(e) => {
+                setBranchId(e.target.value);
+                setGroupId(e.target.value === contract.branchId ? (contract.groupId ?? "") : "");
+              }}
+            >
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
             </Select>
           )}
         </Field>

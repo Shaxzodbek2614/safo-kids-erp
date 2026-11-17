@@ -411,7 +411,7 @@ export async function createContractFromLead(leadId: string) {
   });
 }
 
-export async function updateContract(id: string, patch: { groupId: string | null; startDate?: string; endDate: string | null; stopReason: string | null; comment?: string | null }) {
+export async function updateContract(id: string, patch: { branchId?: string; groupId: string | null; startDate?: string; endDate: string | null; stopReason: string | null; comment?: string | null }) {
   return act(async (u) => {
     if (!isOffice(u.role)) deny();
     const [c] = await db.select().from(s.contracts).where(eq(s.contracts.id, id));
@@ -422,13 +422,27 @@ export async function updateContract(id: string, patch: { groupId: string | null
     if (!isDay(startDate) || (patch.endDate && !isDay(patch.endDate))) deny("Sana notoʻgʻri");
     if (patch.endDate && patch.endDate < startDate) deny("Tugash sanasi boshlanishdan oldin boʻlishi mumkin emas");
     if (patch.endDate && !patch.stopReason) deny("Toʻxtatish sababini tanlang");
+    // A wrong branch is corrected for the whole contract: its charges and payments follow.
+    const branchId = patch.branchId ?? c.branchId;
+    if (branchId !== c.branchId) {
+      await inScope(u, branchId);
+      const [b] = await db.select({ id: s.branches.id }).from(s.branches).where(eq(s.branches.id, branchId));
+      if (!b) deny("Filial topilmadi");
+    }
     if (patch.groupId) {
       const [g] = await db.select({ branchId: s.groups.branchId }).from(s.groups).where(eq(s.groups.id, patch.groupId));
-      if (!g || g.branchId !== c.branchId) deny("Guruh shu filialda emas");
+      if (!g || g.branchId !== branchId) deny("Guruh shu filialda emas");
     }
     const comment = patch.comment === undefined ? c.comment : clean(patch.comment);
-    await db.update(s.contracts).set({ groupId: patch.groupId, startDate, endDate: patch.endDate, stopReason: patch.endDate ? patch.stopReason : null, comment, updatedBy: u.id }).where(eq(s.contracts.id, id));
-    await log("contracts", id, "update", { groupId: c.groupId, startDate: c.startDate, endDate: c.endDate, stopReason: c.stopReason, comment: c.comment }, { ...patch, startDate, comment }, u);
+    await db.transaction(async (tx) => {
+      await tx.update(s.contracts).set({ branchId, groupId: patch.groupId, startDate, endDate: patch.endDate, stopReason: patch.endDate ? patch.stopReason : null, comment, updatedBy: u.id }).where(eq(s.contracts.id, id));
+      if (branchId !== c.branchId) {
+        await tx.update(s.charges).set({ branchId }).where(eq(s.charges.contractId, id));
+        await tx.update(s.payments).set({ branchId }).where(eq(s.payments.contractId, id));
+        await tx.update(s.students).set({ branchId, updatedBy: u.id }).where(eq(s.students.id, c.studentId));
+      }
+    });
+    await log("contracts", id, "update", { branchId: c.branchId, groupId: c.groupId, startDate: c.startDate, endDate: c.endDate, stopReason: c.stopReason, comment: c.comment }, { ...patch, branchId, startDate, comment }, u);
   });
 }
 
