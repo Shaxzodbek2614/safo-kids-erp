@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Check, CheckCheck, X } from "lucide-react";
+import { Check, CheckCheck, UserX, X } from "lucide-react";
 import { markAttendance, markStaffAttendance, useDb } from "@/lib/data/store";
 import { canMarkStaff } from "@/lib/data/permissions";
 import { groupRoster, lookups, rateFor, SCHOOL_DAYS_DESC, studentName, visibleGroups } from "@/lib/data/calc";
 import { cn, date, money, percent } from "@/lib/format";
-import { Avatar, Badge, Button, Card, CardHeader, Empty, PageHeader, Progress } from "@/components/ui";
+import { Avatar, Badge, Button, Card, CardHeader, Empty, LinkButton, PageHeader, Progress } from "@/components/ui";
 import { SessionPicker } from "@/components/session-picker";
 
 function MarkButtons({ label, value, onChange }: { label: string; value: string | undefined; onChange: (v: "1" | "X" | null) => void }) {
@@ -71,7 +71,15 @@ export default function AttendancePage() {
 
   return (
     <>
-      <PageHeader title="Davomat" subtitle="Guruhni tanlang va har bir bolani belgilang" />
+      <PageHeader
+        title="Davomat"
+        subtitle="Guruhni tanlang va har bir bolani belgilang"
+        actions={
+          <LinkButton href="/davomat/kelmaganlar" variant="secondary">
+            <UserX size={16} aria-hidden="true" /> Kelmaganlar
+          </LinkButton>
+        }
+      />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <div className="flex flex-col gap-4 xl:col-span-2">
           <Card className="p-4 sm:p-5">

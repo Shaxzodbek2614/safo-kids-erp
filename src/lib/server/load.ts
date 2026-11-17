@@ -16,6 +16,8 @@ export type Part =
   | "finance"
   /** With crm: the months each contract still owes for. */
   | "monthDebts"
+  /** "Kelmaganlar": every absence since opts.since, with teacher and who marked it. */
+  | "absences"
   | "leads"
   | "leadComments"
   /** The 6 newest open leads of each branch. */
@@ -381,6 +383,11 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
       .select(opts.contractId ? { ...base, teacherId: s.attendance.teacherId, createdBy: s.attendance.createdBy } : base)
       .from(s.attendance)
       .where(and(groupsCond(s.attendance.groupId), opts.contractId ? eq(s.attendance.contractId, opts.contractId) : undefined, opts.since ? gte(s.attendance.date, opts.since) : undefined));
+  } else if (has("absences")) {
+    data.attendance = await db
+      .select({ id: s.attendance.id, groupId: s.attendance.groupId, contractId: s.attendance.contractId, date: s.attendance.date, status: s.attendance.status, teacherId: s.attendance.teacherId, createdBy: s.attendance.createdBy })
+      .from(s.attendance)
+      .where(and(groupsCond(s.attendance.groupId), eq(s.attendance.status, "X"), opts.since ? gte(s.attendance.date, opts.since) : undefined));
   } else if (has("latestAttendance")) {
     const [row] = await db.select({ d: sql<string>`max(date)` }).from(s.attendance).where(groupsCond(s.attendance.groupId));
     if (row?.d)
