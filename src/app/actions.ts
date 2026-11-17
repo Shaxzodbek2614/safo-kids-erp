@@ -370,6 +370,17 @@ export async function addLeadComment(leadId: string, text: string) {
   });
 }
 
+export async function addDebtComment(contractId: string, text: string) {
+  return act(async (u) => {
+    if (!isOffice(u.role)) deny();
+    const [c] = await db.select({ branchId: s.contracts.branchId }).from(s.contracts).where(eq(s.contracts.id, contractId));
+    if (!c) deny("Shartnoma topilmadi");
+    await inScope(u, c.branchId);
+    const t = clean(text) ?? deny("Izoh boʻsh");
+    await db.insert(s.debtComments).values({ id: newId(), contractId, text: t as string, createdBy: u.id });
+  });
+}
+
 const UPLOADS = path.resolve(process.env.UPLOAD_DIR ?? "./uploads");
 
 export async function uploadLeadCertificate(leadId: string, form: FormData) {

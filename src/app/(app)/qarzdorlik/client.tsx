@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { BadgePercent, Phone } from "lucide-react";
-import { useDb } from "@/lib/data/store";
+import { BadgePercent, MessageSquare, Phone } from "lucide-react";
+import { addDebtComment, useDb } from "@/lib/data/store";
 import { paymentCashTypes } from "@/lib/data/permissions";
 import { branchScope, contractStatus, financeIndex, groupLabel, lookups, studentName, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
-import { MONTHS, money, phone } from "@/lib/format";
-import { Badge, Button, Card, Empty, LinkButton, PageHeader, SearchInput, Table, Tabs, Td, Th } from "@/components/ui";
+import { MONTHS, date, money, phone } from "@/lib/format";
+import { Badge, Button, Card, Empty, LinkButton, Modal, PageHeader, SearchInput, Table, Tabs, Td, Textarea, Th } from "@/components/ui";
+import type { Contract } from "@/lib/data/types";
 import { ExcelButton } from "@/components/excel-button";
 import { MonthlyCharges, ContractCard } from "@/components/contract-dialogs";
 
@@ -19,6 +20,8 @@ export default function DebtsPage() {
   const [ym, setYm] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [discountId, setDiscountId] = useState<string | null>(null);
+  const [notesId, setNotesId] = useState<string | null>(null);
+  const notes = (id: string) => (db.debtComments ?? []).filter((n) => n.contractId === id);
   const [q, setQ] = useState("");
 
   // Debts per month (AppSheet's "Qarzdorlik (umumiy)" by month), only for the branches in view.
@@ -127,10 +130,21 @@ export default function DebtsPage() {
                       № {c.number} · {L.branch.get(c.branchId)?.name}
                       {contractStatus(c) === "Nofaol" && " · shartnoma yopilgan"}
                     </p>
+                    {(() => {
+                      const last = notes(c.id).at(-1);
+                      return last ? (
+                        <button type="button" onClick={() => setNotesId(c.id)} className="mt-1 flex max-w-56 items-start gap-1 text-left text-xs text-text hover:text-primary">
+                          <MessageSquare size={13} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
+                          <span className="line-clamp-2">
+                            {last.text} <span className="text-muted">· {date(last.createdAt)}</span>
+                          </span>
+                        </button>
+                      ) : null;
+                    })()}
                   </Td>
-                  <Td className="max-w-52 truncate">{groupLabel(L, c.groupId)}</Td>
-                  <Td>
-                    <p>{c.fatherName}</p>
+                  <Td className="max-w-44 truncate">{groupLabel(L, c.groupId)}</Td>
+                  <Td className="max-w-48">
+                    <p className="truncate">{c.fatherName}</p>
                     <p className="text-xs text-muted">{phone(c.fatherPhone)}</p>
                   </Td>
                   <Td right>{money(fin.get(c.id)?.monthlyPrice ?? 0)}</Td>
@@ -147,6 +161,18 @@ export default function DebtsPage() {
                       <a href={`tel:+998${c.fatherPhone}`} aria-label={`${c.fatherName}ga qoʻngʻiroq`} className="inline-flex size-9 items-center justify-center rounded-lg border border-border text-primary hover:bg-primary-soft">
                         <Phone size={16} aria-hidden="true" />
                       </a>
+                      <button
+                        type="button"
+                        onClick={() => setNotesId(c.id)}
+                        aria-label={`Izohlar${notes(c.id).length ? `, ${notes(c.id).length} ta` : ""}`}
+                        title="Izoh"
+                        className="relative inline-flex size-9 items-center justify-center rounded-lg border border-border text-primary hover:bg-primary-soft"
+                      >
+                        <MessageSquare size={16} aria-hidden="true" />
+                        {notes(c.id).length > 0 && (
+                          <span className="num absolute -top-1.5 -right-1.5 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 font-bold text-white">{notes(c.id).length}</span>
+                        )}
+                      </button>
                       <Button size="sm" variant="secondary" onClick={() => setDiscountId(c.id)}>
                         <BadgePercent size={15} aria-hidden="true" /> Oylik summa
                       </Button>
@@ -171,6 +197,51 @@ export default function DebtsPage() {
         const c = db.contracts.find((x) => x.id === discountId);
         return c ? <MonthlyCharges key={c.id} contract={c} onClose={() => setDiscountId(null)} /> : null;
       })()}
+      {(() => {
+        const c = db.contracts.find((x) => x.id === notesId);
+        return c ? <DebtNotes key={c.id} contract={c} onClose={() => setNotesId(null)} /> : null;
+      })()}
     </>
+  );
+}
+
+/** Notes on a debtor: call results, promised payment dates. */
+function DebtNotes({ contract, onClose }: { contract: Contract; onClose: () => void }) {
+  const { db } = useDb();
+  const L = lookups(db);
+  const [text, setText] = useState("");
+  const list = (db.debtComments ?? []).filter((n) => n.contractId === contract.id);
+
+  return (
+    <Modal open onClose={onClose} title={`Izohlar — ${studentName(L, contract.studentId)}`}>
+      <ul className="flex flex-col gap-3">
+        {list.length === 0 && <li className="text-sm text-muted">Hali izoh yoʻq</li>}
+        {list.map((n) => (
+          <li key={n.id} className="rounded-xl bg-surface-2 p-3 text-sm">
+            <p className="whitespace-pre-wrap">{n.text}</p>
+            <p className="mt-1 text-xs text-muted">
+              {L.user.get(n.createdBy ?? "")?.fullName ?? "—"} · {date(n.createdAt)}
+            </p>
+          </li>
+        ))}
+      </ul>
+      <form
+        className="mt-4 flex flex-col gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!text.trim()) return;
+          addDebtComment(contract.id, text.trim());
+          setText("");
+        }}
+      >
+        <label htmlFor="debt-note" className="sr-only">
+          Yangi izoh
+        </label>
+        <Textarea id="debt-note" value={text} onChange={(e) => setText(e.target.value)} placeholder="Masalan: 20-noyabrda toʻlashini aytdi" />
+        <Button type="submit" variant="secondary" className="self-end" disabled={!text.trim()}>
+          Izoh qoʻshish
+        </Button>
+      </form>
+    </Modal>
   );
 }

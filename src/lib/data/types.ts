@@ -124,6 +124,14 @@ export interface Lead {
   createdBy: ID | null;
 }
 
+export interface DebtComment {
+  id: ID;
+  contractId: ID;
+  text: string;
+  createdAt: string;
+  createdBy: ID | null;
+}
+
 export interface LeadComment {
   id: ID;
   leadId: ID;
@@ -394,6 +402,8 @@ export interface DB {
   telegram?: { bot: string | null; linked: ID[] };
   /** Qarzdorlik: every month a contract still owes for (final charge above what was paid for it). */
   monthDebts?: { contractId: ID; year: number; month: number; final: number; paid: number }[];
+  /** Notes on debtors (Qarzdorlik page). */
+  debtComments?: DebtComment[];
   /** Debt and payment totals per contract, worked out on the server (calc.financeIndex). */
   finance?: Record<ID, ContractFinance>;
 }

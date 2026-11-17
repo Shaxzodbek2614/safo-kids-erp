@@ -15,6 +15,13 @@
       "when": 1794894699231,
       "tag": "0001_attendance_comment",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794908746883,
+      "tag": "0002_debt_comments",
+      "breakpoints": true
     }
   ]
 }

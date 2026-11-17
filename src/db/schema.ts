@@ -208,6 +208,21 @@ export const contracts = pgTable(
 );
 
 // ── Money ────────────────────────────────────────────────────────────────
+/** Notes on a debtor (call results, promised dates), newest last. */
+export const debtComments = pgTable(
+  "debt_comments",
+  {
+    id: id(),
+    contractId: text("contract_id")
+      .notNull()
+      .references(() => contracts.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    createdAt: at("created_at").notNull().defaultNow(),
+    createdBy: text("created_by"),
+  },
+  (t) => [index("debt_comments_contract").on(t.contractId)],
+);
+
 export const accounts = pgTable("accounts", {
   id: id(),
   cashType: text("cash_type").notNull(),

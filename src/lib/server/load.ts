@@ -16,6 +16,8 @@ export type Part =
   | "finance"
   /** With crm: the months each contract still owes for. */
   | "monthDebts"
+  /** With crm: notes written on debtors. */
+  | "debtComments"
   /** "Kelmaganlar": every absence since opts.since, with teacher and who marked it. */
   | "absences"
   | "leads"
@@ -263,6 +265,13 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
     data.monthDebts = charges
       .map((ch) => ({ contractId: ch.contractId, year: ch.year, month: ch.month, final: ch.discountStatus === "Tasdiqlashga" ? ch.basePrice : ch.basePrice - ch.discount, paid: got.get(`${ch.contractId}|${ch.year}|${ch.month}`) ?? 0 }))
       .filter((r) => r.final > r.paid);
+  }
+
+  if (has("debtComments")) {
+    const ids = data.contracts.map((c) => c.id);
+    data.debtComments = ids.length
+      ? (await db.select().from(s.debtComments).where(inArray(s.debtComments.contractId, ids)).orderBy(s.debtComments.createdAt))
+      : [];
   }
 
   if (has("charges")) {

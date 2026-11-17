@@ -80,6 +80,7 @@ export const addSalaryPayment = (p: Parameters<typeof api.addSalaryPayment>[0]) 
 export const setSalaryRate = (role: string, kind: string, amount: number) => run(api.setSalaryRate(role, kind, amount));
 export const addLead = (l: Parameters<typeof api.addLead>[0]) => run(api.addLead(l));
 export const setLeadStatus = (id: string, status: string, groupId?: string | null) => run(api.setLeadStatus(id, status, groupId));
+export const addDebtComment = (contractId: string, text: string) => run(api.addDebtComment(contractId, text));
 export const addLeadComment = (leadId: string, text: string) => run(api.addLeadComment(leadId, text));
 export const createContractFromLead = (leadId: string) => run(api.createContractFromLead(leadId));
 export const saveCharge = (p: Parameters<typeof api.saveCharge>[0]) => run(api.saveCharge(p));
