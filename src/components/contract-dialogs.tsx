@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BadgePercent, ExternalLink, Pencil, Phone, Plus, Printer, UserPen } from "lucide-react";
-import { contractCharges, setChargeDiscount, updateContract, useDb } from "@/lib/data/store";
+import { contractCharges, saveCharge, updateContract, useDb } from "@/lib/data/store";
 import { paymentCashTypes } from "@/lib/data/permissions";
 import { contractStatus, financeIndex, groupLabel, lookups, seesAllBranches, studentName, TODAY } from "@/lib/data/calc";
 import { STOP_REASONS, type Contract, type ContractStatus } from "@/lib/data/types";
 import { MONTHS, cn, date, money, phone } from "@/lib/format";
-import { Badge, Button, Field, Input, LinkButton, Modal, Select, Table, Td, Th, type Tone } from "@/components/ui";
+import { Badge, Button, Field, Input, LinkButton, Modal, Select, Table, Td, Textarea, Th, type Tone } from "@/components/ui";
 import { PersonForm } from "@/components/person-form";
 
 const TONE: Record<ContractStatus, Tone> = { Faol: "success", Rejada: "info", Nofaol: "neutral" };
@@ -22,6 +22,7 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
   const [startDate, setStartDate] = useState(contract.startDate);
   const [endDate, setEndDate] = useState(contract.endDate ?? "");
   const [stopReason, setStopReason] = useState(contract.stopReason ?? "");
+  const [comment, setComment] = useState(contract.comment ?? "");
   const groups = db.groups.filter((g) => g.branchId === contract.branchId && (g.status !== "Nofaol" || g.id === contract.groupId));
   const end = active ? (endDate > TODAY ? endDate : "") : endDate || TODAY;
   const valid = Boolean(startDate) && (!end || (end >= startDate && stopReason));
@@ -39,7 +40,7 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
           <Button
             disabled={!valid}
             onClick={() => {
-              updateContract(contract.id, { groupId: groupId || null, startDate, endDate: end || null, stopReason: end ? stopReason : null });
+              updateContract(contract.id, { groupId: groupId || null, startDate, endDate: end || null, stopReason: end ? stopReason : null, comment: comment.trim() || null });
               onClose();
             }}
           >
@@ -85,6 +86,9 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
             )}
           </Field>
         )}
+        <Field label="Izoh" className="sm:col-span-2">
+          {(id) => <Textarea id={id} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Masalan, nima sababdan toʻxtatildi, kim bilan gaplashildi" />}
+        </Field>
       </div>
     </Modal>
   );
@@ -92,14 +96,19 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
 
 type ChargeLine = Awaited<ReturnType<typeof contractCharges>>[number];
 
-/** Discounts on a contract's monthly charges. */
-export function ChargeDiscounts({ contract, onClose }: { contract: Contract; onClose: () => void }) {
+const monthOptions = () => {
+  const y = Number(TODAY.slice(0, 4));
+  const out: { year: number; month: number }[] = [];
+  for (const year of [y - 1, y, y + 1]) for (let month = 1; month <= 12; month++) out.push({ year, month });
+  return out;
+};
+
+/** The monthly charges of a contract: add a month, change its price or discount (AppSheet's "Oylik summa biriktirish"). */
+export function MonthlyCharges({ contract, onClose }: { contract: Contract; onClose: () => void }) {
   const { db, session } = useDb();
   const L = lookups(db);
   const [lines, setLines] = useState<ChargeLine[] | null>(null);
-  const [editing, setEditing] = useState<ChargeLine | null>(null);
-  const [amount, setAmount] = useState("");
-  const [reason, setReason] = useState("");
+  const [form, setForm] = useState<{ id: string | null; ym: string; price: string; discount: string; reason: string } | null>(null);
   const [version, setVersion] = useState(0);
   const top = seesAllBranches(session);
 
@@ -111,43 +120,73 @@ export function ChargeDiscounts({ contract, onClose }: { contract: Contract; onC
     };
   }, [contract.id, version]);
 
-  const open = (l: ChargeLine) => {
-    setEditing(l);
-    setAmount(l.discount ? String(l.discount) : "");
-    setReason(l.discountReason ?? "");
+  const thisYm = `${TODAY.slice(0, 4)}-${Number(TODAY.slice(5, 7))}`;
+  const taken = new Set((lines ?? []).map((l) => `${l.year}-${l.month}`));
+  const coursePrice = (y: number, m: number) => db.coursePrices.find((p) => p.branchId === contract.branchId && p.year === y && p.month === m)?.price;
+  const lastPrice = lines?.at(-1)?.basePrice ?? 0;
+
+  const openNew = () => {
+    // The first month from now on that has no charge yet (compared as numbers, not text).
+    const now = Number(TODAY.slice(0, 4)) * 12 + Number(TODAY.slice(5, 7));
+    const free = monthOptions().find((o) => o.year * 12 + o.month >= now && !taken.has(`${o.year}-${o.month}`));
+    const ym = free ? `${free.year}-${free.month}` : thisYm;
+    const [y, m] = ym.split("-").map(Number);
+    setForm({ id: null, ym, price: String(coursePrice(y, m) ?? lastPrice ?? ""), discount: "", reason: "" });
   };
-  const n = Number(amount) || 0;
-  const valid = editing && n >= 0 && n <= editing.basePrice && (n === 0 || reason.trim());
+  const openEdit = (l: ChargeLine) => setForm({ id: l.id, ym: `${l.year}-${l.month}`, price: String(l.basePrice), discount: l.discount ? String(l.discount) : "", reason: l.discountReason ?? "" });
+
+  const price = Number(form?.price) || 0;
+  const disc = Number(form?.discount) || 0;
+  const clash = form && !form.id && taken.has(form.ym);
+  const valid = form && form.price !== "" && disc >= 0 && disc <= price && (disc === 0 || form.reason.trim()) && !clash;
 
   return (
-    <Modal open onClose={onClose} wide title={`Chegirma: ${studentName(L, contract.studentId)} № ${contract.number}`}>
-      {editing ? (
+    <Modal open onClose={onClose} wide title={`Oylik summalar: ${studentName(L, contract.studentId)} № ${contract.number}`}>
+      {form ? (
         <div className="flex flex-col gap-4">
-          <p className="text-sm">
-            <b>
-              {MONTHS[editing.month - 1]} {editing.year}
-            </b>{" "}
-            · oylik narx {money(editing.basePrice)} · toʻlangan {money(editing.paid)}
-          </p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Chegirma (soʻm)" hint={`0 dan ${money(editing.basePrice)} gacha. 0 — chegirmani olib tashlash`}>
-              {(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}
+            <Field label="Oy">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={form.ym}
+                  disabled={Boolean(form.id)}
+                  onChange={(e) => {
+                    const [y, m] = e.target.value.split("-").map(Number);
+                    setForm({ ...form, ym: e.target.value, price: form.price || String(coursePrice(y, m) ?? lastPrice) });
+                  }}
+                  className={cn(clash && "border-danger")}
+                >
+                  {monthOptions().map((o) => (
+                    <option key={`${o.year}-${o.month}`} value={`${o.year}-${o.month}`}>
+                      {MONTHS[o.month - 1]} {o.year}
+                      {!form.id && taken.has(`${o.year}-${o.month}`) ? " — bor" : ""}
+                    </option>
+                  ))}
+                </Select>
+              )}
             </Field>
-            <Field label="Sababi">{(id) => <Input id={id} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Masalan, aka-uka chegirmasi" />}</Field>
+            <Field label="Asl narx (soʻm)">{(id) => <Input id={id} inputMode="numeric" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value.replace(/\D/g, "") })} />}</Field>
+            <Field label="Chegirma (soʻm)" hint="0 — chegirmasiz">
+              {(id) => <Input id={id} inputMode="numeric" value={form.discount} onChange={(e) => setForm({ ...form, discount: e.target.value.replace(/\D/g, "") })} className={cn(disc > price && "border-danger")} />}
+            </Field>
+            <Field label="Chegirma sababi">{(id) => <Input id={id} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Masalan, aka-uka chegirmasi" />}</Field>
           </div>
+          {clash && <p className="text-[13px] text-danger">Bu oy uchun hisoblanma allaqachon bor — roʻyxatdan oʻsha oyni tahrirlang.</p>}
           <p className="text-[13px] text-muted">
-            Yakuniy summa: <b className="text-text">{money(editing.basePrice - Math.min(n, editing.basePrice))}</b>.{" "}
-            {top ? "Chegirma darhol kuchga kiradi." : "Chegirma Bosh menejer yoki Admin tasdiqlagach qarzdan ayiriladi."}
+            Yakuniy summa: <b className="text-text">{money(Math.max(price - disc, 0))}</b>.{" "}
+            {disc > 0 && (top ? "Chegirma darhol kuchga kiradi." : "Chegirma Bosh menejer yoki Admin tasdiqlagach qarzdan ayiriladi.")}
           </p>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setEditing(null)}>
+            <Button variant="secondary" onClick={() => setForm(null)}>
               Orqaga
             </Button>
             <Button
               disabled={!valid}
               onClick={async () => {
-                await setChargeDiscount(editing.id, n, reason.trim() || null);
-                setEditing(null);
+                const [year, month] = form.ym.split("-").map(Number);
+                await saveCharge({ id: form.id, contractId: contract.id, year, month, basePrice: price, discount: disc, reason: form.reason.trim() || null });
+                setForm(null);
                 setVersion((v) => v + 1);
               }}
             >
@@ -155,50 +194,67 @@ export function ChargeDiscounts({ contract, onClose }: { contract: Contract; onC
             </Button>
           </div>
         </div>
-      ) : lines === null ? (
-        <p className="text-sm text-muted">Yuklanmoqda…</p>
-      ) : lines.length === 0 ? (
-        <p className="text-sm text-muted">Bu shartnomada oylik hisoblanma yoʻq.</p>
       ) : (
-        <Table>
-          <thead>
-            <tr>
-              <Th>Oy</Th>
-              <Th right>Narx</Th>
-              <Th right>Chegirma</Th>
-              <Th right>Yakuniy</Th>
-              <Th right>Toʻlangan</Th>
-              <Th />
-            </tr>
-          </thead>
-          <tbody>
-            {[...lines].reverse().map((l) => (
-              <tr key={l.id}>
-                <Td className="font-semibold">
-                  {MONTHS[l.month - 1]} {l.year}
-                </Td>
-                <Td right>{money(l.basePrice)}</Td>
-                <Td right>
-                  {l.discount ? (
-                    <span className="inline-flex items-center gap-2">
-                      {money(l.discount)}
-                      {l.discountStatus === "Tasdiqlashga" && <Badge tone="warning">Kutmoqda</Badge>}
-                    </span>
-                  ) : (
-                    "—"
-                  )}
-                </Td>
-                <Td right>{money(l.discountStatus === "Tasdiqlashga" ? l.basePrice : l.basePrice - l.discount)}</Td>
-                <Td right>{money(l.paid)}</Td>
-                <Td className="text-right">
-                  <Button size="sm" variant="ghost" onClick={() => open(l)}>
-                    <Pencil size={14} aria-hidden="true" /> {l.discount ? "Oʻzgartirish" : "Chegirma"}
-                  </Button>
-                </Td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm text-muted">Har oy uchun narx, chegirma va toʻlangan summa</p>
+            <Button size="sm" onClick={openNew} disabled={lines === null}>
+              <Plus size={15} aria-hidden="true" /> Oy qoʻshish
+            </Button>
+          </div>
+          {lines === null ? (
+            <p className="text-sm text-muted">Yuklanmoqda…</p>
+          ) : lines.length === 0 ? (
+            <p className="text-sm text-muted">Bu shartnomada oylik hisoblanma yoʻq. “Oy qoʻshish” bilan yarating.</p>
+          ) : (
+            <Table>
+              <thead>
+                <tr>
+                  <Th>Oy</Th>
+                  <Th right>Narx</Th>
+                  <Th right>Chegirma</Th>
+                  <Th right>Yakuniy</Th>
+                  <Th right>Toʻlangan</Th>
+                  <Th right>Qarz</Th>
+                  <Th />
+                </tr>
+              </thead>
+              <tbody>
+                {[...lines].reverse().map((l) => {
+                  const final = l.discountStatus === "Tasdiqlashga" ? l.basePrice : l.basePrice - l.discount;
+                  return (
+                    <tr key={l.id}>
+                      <Td className="font-semibold">
+                        {MONTHS[l.month - 1]} {l.year}
+                      </Td>
+                      <Td right>{money(l.basePrice)}</Td>
+                      <Td right>
+                        {l.discount ? (
+                          <span className="inline-flex items-center gap-2">
+                            {money(l.discount)}
+                            {l.discountStatus === "Tasdiqlashga" && <Badge tone="warning">Kutmoqda</Badge>}
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </Td>
+                      <Td right>{money(final)}</Td>
+                      <Td right>{money(l.paid)}</Td>
+                      <Td right className={final - l.paid > 0 ? "font-bold text-danger" : "text-muted"}>
+                        {money(Math.max(final - l.paid, 0))}
+                      </Td>
+                      <Td className="text-right">
+                        <Button size="sm" variant="ghost" onClick={() => openEdit(l)}>
+                          <Pencil size={14} aria-hidden="true" /> Tahrirlash
+                        </Button>
+                      </Td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </Table>
+          )}
+        </div>
       )}
     </Modal>
   );
@@ -216,7 +272,7 @@ export function ContractCard({ contract: c, onClose }: { contract: Contract; onC
 
   if (view === "edit") return <EditContract contract={c} onClose={onClose} />;
   if (view === "person" && s) return <PersonForm student={s} contact={c} onClose={onClose} />;
-  if (view === "discount") return <ChargeDiscounts contract={c} onClose={onClose} />;
+  if (view === "discount") return <MonthlyCharges contract={c} onClose={onClose} />;
 
   return (
     <Modal
@@ -255,6 +311,12 @@ export function ContractCard({ contract: c, onClose }: { contract: Contract; onC
             <dd className="font-semibold">{c.endDate ? `${date(c.endDate)}${c.stopReason ? ` · ${c.stopReason}` : ""}` : "—"}</dd>
             <dt className="text-muted">Manzil</dt>
             <dd className="font-semibold">{c.address || "—"}</dd>
+            {c.comment && (
+              <>
+                <dt className="text-muted">Izoh</dt>
+                <dd>{c.comment}</dd>
+              </>
+            )}
           </dl>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" onClick={() => setView("edit")}>
@@ -264,7 +326,7 @@ export function ContractCard({ contract: c, onClose }: { contract: Contract; onC
               <UserPen size={15} aria-hidden="true" /> Bola va ota-ona
             </Button>
             <Button size="sm" variant="secondary" onClick={() => setView("discount")}>
-              <BadgePercent size={15} aria-hidden="true" /> Chegirma
+              <BadgePercent size={15} aria-hidden="true" /> Oylik summa, chegirma
             </Button>
             <LinkButton size="sm" variant="secondary" href={`/chop/shartnoma?id=${c.id}`}>
               <Printer size={15} aria-hidden="true" /> Chop etish

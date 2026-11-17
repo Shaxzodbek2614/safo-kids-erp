@@ -82,7 +82,7 @@ export const addLead = (l: Parameters<typeof api.addLead>[0]) => run(api.addLead
 export const setLeadStatus = (id: string, status: string, groupId?: string | null) => run(api.setLeadStatus(id, status, groupId));
 export const addLeadComment = (leadId: string, text: string) => run(api.addLeadComment(leadId, text));
 export const createContractFromLead = (leadId: string) => run(api.createContractFromLead(leadId));
-export const setChargeDiscount = (id: string, discount: number, reason: string | null) => run(api.setChargeDiscount(id, discount, reason));
+export const saveCharge = (p: Parameters<typeof api.saveCharge>[0]) => run(api.saveCharge(p));
 export async function contractCharges(contractId: string) {
   const res = await api.contractCharges(contractId);
   if (!res.ok) setUi({ error: res.error ?? "Xatolik" });

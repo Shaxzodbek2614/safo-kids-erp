@@ -10,7 +10,7 @@ import { chargeRows, contractStatus, financeIndex, groupLabel, lookups, studentN
 import { CASH_LABEL } from "@/lib/data/types";
 import { MONTHS, cn, date, money, phone } from "@/lib/format";
 import { PersonForm } from "@/components/person-form";
-import { ChargeDiscounts, EditContract } from "@/components/contract-dialogs";
+import { MonthlyCharges, EditContract } from "@/components/contract-dialogs";
 import { Badge, Button, Card, CardHeader, CertificatePreview, Empty, LinkButton, Stat, Table, Tabs, Td, Th } from "@/components/ui";
 
 export default function ContractPage() {
@@ -58,7 +58,7 @@ export default function ContractPage() {
             <Printer size={16} aria-hidden="true" /> Chop etish
           </LinkButton>
           <Button variant="secondary" onClick={() => setDiscounts(true)}>
-            <BadgePercent size={16} aria-hidden="true" /> Chegirma
+            <BadgePercent size={16} aria-hidden="true" /> Oylik summalar
           </Button>
           <Button variant="secondary" onClick={() => setEditing(true)}>
             <Pencil size={16} aria-hidden="true" /> Tahrirlash
@@ -278,7 +278,7 @@ export default function ContractPage() {
         </Card>
       </div>
       {editing && <EditContract contract={c} onClose={() => setEditing(false)} />}
-      {discounts && <ChargeDiscounts contract={c} onClose={() => setDiscounts(false)} />}
+      {discounts && <MonthlyCharges contract={c} onClose={() => setDiscounts(false)} />}
       {editingPerson && <PersonForm student={s} contact={c} onClose={() => setEditingPerson(false)} />}
     </>
   );

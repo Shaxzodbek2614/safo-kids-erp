@@ -86,7 +86,16 @@ function paymentDay(u: SessionUser, d: string | null | undefined) {
   return d;
 }
 
-export async function addPayment(p: { contractId: string; amount: number; cashType: string; accountId: string; discountTypeId: string | null; discount: number; comment: string | null; date?: string | null }) {
+/** The month a payment is for: as AppSheet's Year/Month, chosen apart from the payment day. */
+function payFor(date: string, year?: number, month?: number) {
+  if (year === undefined || month === undefined) return period(date);
+  const now = period(todayIso());
+  const y = whole(year, now.year - 2, now.year + 1, "Yil");
+  const m = whole(month, 1, 12, "Oy");
+  return { year: y, month: m };
+}
+
+export async function addPayment(p: { contractId: string; amount: number; cashType: string; accountId: string; discountTypeId: string | null; discount: number; comment: string | null; date?: string | null; year?: number; month?: number }) {
   return act(async (u) => {
     const accounts = await db.select({ cashType: s.accounts.cashType, responsibles: s.accounts.responsibles }).from(s.accounts);
     if (!paymentCashTypes(u.role, u.id, accounts).includes(p.cashType as never)) deny("Bu pul shaklini kiritish huquqi sizda yoʻq");
@@ -109,7 +118,7 @@ export async function addPayment(p: { contractId: string; amount: number; cashTy
       branchId: c.branchId,
       contractId: c.id,
       date,
-      ...period(date),
+      ...payFor(date, p.year, p.month),
       amount: money(p.amount),
       cashType: p.cashType,
       accountId: acc.id,
@@ -128,7 +137,7 @@ export async function addPayment(p: { contractId: string; amount: number; cashTy
   });
 }
 
-export async function updatePayment(id: string, patch: { amount: number; date: string; cashType: string; accountId: string; comment: string | null }) {
+export async function updatePayment(id: string, patch: { amount: number; date: string; cashType: string; accountId: string; comment: string | null; year?: number; month?: number }) {
   return act(async (u) => {
     if (!canEditPayments(u.role)) deny();
     const [before] = await db.select().from(s.payments).where(eq(s.payments.id, id));
@@ -136,7 +145,8 @@ export async function updatePayment(id: string, patch: { amount: number; date: s
     if (patch.date > todayIso()) deny("Kelajak sana kiritib boʻlmaydi");
     const [acc] = await db.select().from(s.accounts).where(eq(s.accounts.id, patch.accountId));
     if (!acc || acc.cashType !== patch.cashType) deny("Hisob notoʻgʻri");
-    const after = { amount: money(patch.amount), date: patch.date, ...period(patch.date), cashType: patch.cashType, accountId: acc.id, comment: clean(patch.comment), updatedAt: sql`now()` as never, updatedBy: u.id };
+    const forMonth = patch.year !== undefined ? payFor(patch.date, patch.year, patch.month) : { year: before.year, month: before.month };
+    const after = { amount: money(patch.amount), date: patch.date, ...forMonth, cashType: patch.cashType, accountId: acc.id, comment: clean(patch.comment), updatedAt: sql`now()` as never, updatedBy: u.id };
     await db.update(s.payments).set(after).where(eq(s.payments.id, id));
     await log("payments", id, "update", before, patch, u);
   });
@@ -383,7 +393,7 @@ export async function createContractFromLead(leadId: string) {
   });
 }
 
-export async function updateContract(id: string, patch: { groupId: string | null; startDate?: string; endDate: string | null; stopReason: string | null }) {
+export async function updateContract(id: string, patch: { groupId: string | null; startDate?: string; endDate: string | null; stopReason: string | null; comment?: string | null }) {
   return act(async (u) => {
     if (!isOffice(u.role)) deny();
     const [c] = await db.select().from(s.contracts).where(eq(s.contracts.id, id));
@@ -398,8 +408,9 @@ export async function updateContract(id: string, patch: { groupId: string | null
       const [g] = await db.select({ branchId: s.groups.branchId }).from(s.groups).where(eq(s.groups.id, patch.groupId));
       if (!g || g.branchId !== c.branchId) deny("Guruh shu filialda emas");
     }
-    await db.update(s.contracts).set({ groupId: patch.groupId, startDate, endDate: patch.endDate, stopReason: patch.endDate ? patch.stopReason : null, updatedBy: u.id }).where(eq(s.contracts.id, id));
-    await log("contracts", id, "update", { groupId: c.groupId, startDate: c.startDate, endDate: c.endDate, stopReason: c.stopReason }, { ...patch, startDate }, u);
+    const comment = patch.comment === undefined ? c.comment : clean(patch.comment);
+    await db.update(s.contracts).set({ groupId: patch.groupId, startDate, endDate: patch.endDate, stopReason: patch.endDate ? patch.stopReason : null, comment, updatedBy: u.id }).where(eq(s.contracts.id, id));
+    await log("contracts", id, "update", { groupId: c.groupId, startDate: c.startDate, endDate: c.endDate, stopReason: c.stopReason, comment: c.comment }, { ...patch, startDate, comment }, u);
   });
 }
 
@@ -429,20 +440,34 @@ export async function contractCharges(contractId: string) {
   });
 }
 
-/** Discount on one month's charge. Admin and Bosh menejer's go in at once; others wait for approval. */
-export async function setChargeDiscount(id: string, discount: number, reason: string | null) {
+/**
+ * A month's charge of a contract (AppSheet's "Oylik summa biriktirish"): add a month
+ * or change its price and discount. Discounts by Admin and Bosh menejer count at once;
+ * others wait for approval.
+ */
+export async function saveCharge(p: { id: string | null; contractId: string; year: number; month: number; basePrice: number; discount: number; reason: string | null }) {
   return act(async (u) => {
     if (!isOffice(u.role)) deny();
-    const [ch] = await db.select().from(s.charges).where(eq(s.charges.id, id));
-    if (!ch) deny("Oylik hisoblanma topilmadi");
-    await inScope(u, ch.branchId);
-    const value = Math.round(Number(discount));
-    if (!Number.isFinite(value) || value < 0 || value > ch.basePrice) deny("Chegirma 0 dan oylik narxgacha boʻlishi kerak");
-    const why = clean(reason);
-    if (value > 0 && !why) deny("Chegirma sababini yozing");
-    const status = value === 0 ? null : seesAll(u) ? "Tasdiqlandi" : "Tasdiqlashga";
-    await db.update(s.charges).set({ discount: value, discountReason: value ? why : null, discountStatus: status, updatedBy: u.id }).where(eq(s.charges.id, id));
-    await log("charges", id, "discount", { discount: ch.discount, discountReason: ch.discountReason, discountStatus: ch.discountStatus }, { discount: value, discountReason: why, discountStatus: status }, u);
+    const [c] = await db.select().from(s.contracts).where(eq(s.contracts.id, p.contractId));
+    if (!c) deny("Shartnoma topilmadi");
+    await inScope(u, c.branchId);
+    const now = period(todayIso());
+    const year = whole(p.year, now.year - 2, now.year + 1, "Yil");
+    const month = whole(p.month, 1, 12, "Oy");
+    const basePrice = whole(Math.round(Number(p.basePrice)), 0, 100_000_000, "Narx");
+    const discount = whole(Math.round(Number(p.discount) || 0), 0, basePrice, "Chegirma");
+    const why = clean(p.reason);
+    if (discount > 0 && !why) deny("Chegirma sababini yozing");
+    const same = await db.select().from(s.charges).where(and(eq(s.charges.contractId, c.id), eq(s.charges.year, year), eq(s.charges.month, month)));
+    const before = p.id ? same.find((x) => x.id === p.id) ?? (await db.select().from(s.charges).where(eq(s.charges.id, p.id)))[0] : null;
+    if (p.id && (!before || before.contractId !== c.id)) deny("Oylik hisoblanma topilmadi");
+    if (same.some((x) => x.id !== p.id)) deny("Bu oy uchun hisoblanma allaqachon bor, uni tahrirlang");
+    const status = discount === 0 ? null : before && before.discount === discount ? before.discountStatus : seesAll(u) ? "Tasdiqlandi" : "Tasdiqlashga";
+    const values = { year, month, basePrice, discount, discountReason: discount ? why : null, discountStatus: status, updatedBy: u.id };
+    const id = p.id ?? newId();
+    if (p.id) await db.update(s.charges).set(values).where(eq(s.charges.id, id));
+    else await db.insert(s.charges).values({ id, contractId: c.id, branchId: c.branchId, ...values, createdBy: u.id });
+    await log("charges", id, p.id ? "update" : "insert", before ? { year: before.year, month: before.month, basePrice: before.basePrice, discount: before.discount, discountStatus: before.discountStatus } : null, values, u);
   });
 }
 

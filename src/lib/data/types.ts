@@ -160,6 +160,7 @@ export interface Contract {
   address: string;
   hasCertificate: boolean;
   certificate: FileRef | null;
+  comment?: string | null;
   createdAt: string;
 }
 
@@ -390,6 +391,8 @@ export interface DB {
   pendingApprovals: number;
   /** Sozlamalar only: the connected bot and who has linked their Telegram. */
   telegram?: { bot: string | null; linked: ID[] };
+  /** Qarzdorlik: every month a contract still owes for (final charge above what was paid for it). */
+  monthDebts?: { contractId: ID; year: number; month: number; final: number; paid: number }[];
   /** Debt and payment totals per contract, worked out on the server (calc.financeIndex). */
   finance?: Record<ID, ContractFinance>;
 }

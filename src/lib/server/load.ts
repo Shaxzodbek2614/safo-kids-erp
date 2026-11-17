@@ -14,6 +14,8 @@ export type Part =
   | "contacts"
   /** Debt and payment totals per contract, worked out here instead of sending every charge and payment. */
   | "finance"
+  /** With crm: the months each contract still owes for. */
+  | "monthDebts"
   | "leads"
   | "leadComments"
   /** The 6 newest open leads of each branch. */
@@ -85,6 +87,7 @@ const contractFull = {
   address: s.contracts.address,
   hasCertificate: s.contracts.hasCertificate,
   certificate: s.contracts.certificate,
+  comment: s.contracts.comment,
   createdAt: s.contracts.createdAt,
 };
 const chargeCols = {
@@ -240,6 +243,24 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
         .where(contractIds.length ? inArray(s.payments.contractId, contractIds) : sql`false`),
     ]);
     data.finance = Object.fromEntries(financeIndex({ charges, payments } as DB, now));
+  }
+
+  if (has("monthDebts")) {
+    const ids = data.contracts.map((c) => c.id);
+    const [charges, paid] = ids.length
+      ? await Promise.all([
+          db.select({ contractId: s.charges.contractId, year: s.charges.year, month: s.charges.month, basePrice: s.charges.basePrice, discount: s.charges.discount, discountStatus: s.charges.discountStatus }).from(s.charges).where(inArray(s.charges.contractId, ids)),
+          db
+            .select({ contractId: s.payments.contractId, year: s.payments.year, month: s.payments.month, amount: sql<string>`sum(${s.payments.amount})` })
+            .from(s.payments)
+            .where(inArray(s.payments.contractId, ids))
+            .groupBy(s.payments.contractId, s.payments.year, s.payments.month),
+        ])
+      : [[], []];
+    const got = new Map(paid.map((p) => [`${p.contractId}|${p.year}|${p.month}`, Number(p.amount)]));
+    data.monthDebts = charges
+      .map((ch) => ({ contractId: ch.contractId, year: ch.year, month: ch.month, final: ch.discountStatus === "Tasdiqlashga" ? ch.basePrice : ch.basePrice - ch.discount, paid: got.get(`${ch.contractId}|${ch.year}|${ch.month}`) ?? 0 }))
+      .filter((r) => r.final > r.paid);
   }
 
   if (has("charges")) {

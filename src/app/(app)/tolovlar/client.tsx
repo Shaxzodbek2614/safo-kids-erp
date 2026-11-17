@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { addPayment, deletePayment, updatePayment, useDb } from "@/lib/data/store";
+import { addPayment, contractCharges, deletePayment, updatePayment, useDb } from "@/lib/data/store";
 import { canEditPayments, paymentCashTypes } from "@/lib/data/permissions";
 import { branchScope, contractStatus, financeIndex, lookups, seesAllBranches, studentName, THIS_MONTH, THIS_YEAR, TODAY } from "@/lib/data/calc";
 import { CASH_LABEL, type CashType, type Payment } from "@/lib/data/types";
@@ -90,7 +90,10 @@ export default function PaymentsPage({ month }: { month: number }) {
               const c = L.contract.get(p.contractId);
               return (
                 <tr key={p.id} className="hover:bg-surface-2">
-                  <Td className="text-muted">{date(p.date)}</Td>
+                  <Td className="text-muted">
+                    {date(p.date)}
+                    {(p.year !== Number(p.date.slice(0, 4)) || p.month !== Number(p.date.slice(5, 7))) && <span className="block text-xs text-primary">{MONTHS[p.month - 1]} uchun</span>}
+                  </Td>
                   <Td>
                     {c ? (
                       <Link href={`/shartnomalar/korish?id=${c.id}`} className="font-semibold hover:text-primary">
@@ -180,6 +183,7 @@ function EditPayment({ payment, onClose }: { payment: Payment; onClose: () => vo
   const [cashType, setCashType] = useState(payment.cashType ?? "Cash");
   const [accountId, setAccountId] = useState(payment.accountId);
   const [comment, setComment] = useState(payment.comment ?? "");
+  const [forYm, setForYm] = useState(`${payment.year}-${payment.month}`);
   const accounts = db.accounts.filter((a) => a.cashType === cashType);
   const account = accounts.find((a) => a.id === accountId) ?? accounts[0];
   return (
@@ -195,7 +199,8 @@ function EditPayment({ payment, onClose }: { payment: Payment; onClose: () => vo
           <Button
             disabled={!Number(amount) || !account}
             onClick={() => {
-              if (account) updatePayment(payment.id, { amount: Number(amount), date: day, cashType, accountId: account.id, comment: comment || null });
+              const [year, month] = forYm.split("-").map(Number);
+              if (account) updatePayment(payment.id, { amount: Number(amount), date: day, cashType, accountId: account.id, comment: comment || null, year, month });
               onClose();
             }}
           >
@@ -207,6 +212,19 @@ function EditPayment({ payment, onClose }: { payment: Payment; onClose: () => vo
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Summa (soʻm)">{(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}</Field>
         <Field label="Sana">{(id) => <Input id={id} type="date" max={TODAY} value={day} onChange={(e) => setDay(e.target.value)} />}</Field>
+        <Field label="Qaysi oy uchun" className="sm:col-span-2">
+          {(id) => (
+            <Select id={id} value={forYm} onChange={(e) => setForYm(e.target.value)}>
+              {[THIS_YEAR - 1, THIS_YEAR, THIS_YEAR + 1].flatMap((y) =>
+                MONTHS.map((m, i) => (
+                  <option key={`${y}-${i + 1}`} value={`${y}-${i + 1}`}>
+                    {m} {y}
+                  </option>
+                )),
+              )}
+            </Select>
+          )}
+        </Field>
         <Field label="Pul shakli">
           {(id) => (
             <Select id={id} value={cashType} onChange={(e) => setCashType(e.target.value)}>
@@ -258,6 +276,40 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
   const dayOk = payDay >= oldest && payDay <= TODAY;
 
   const c = L.contract.get(contractId);
+  // Which month the money is for: old debts can be paid off, as in AppSheet.
+  // Kept with the contract they belong to, so switching contracts needs no reset.
+  const [loaded, setLoaded] = useState<{ id: string; lines: Awaited<ReturnType<typeof contractCharges>> } | null>(null);
+  const [pick, setPick] = useState<{ id: string; ym: string } | null>(null);
+  const lines = loaded?.id === contractId ? loaded.lines : null;
+  const forYm = pick?.id === contractId ? pick.ym : null;
+  const monthly = fin.get(contractId)?.monthlyPrice ?? 0;
+  useEffect(() => {
+    let live = true;
+    if (contractId)
+      contractCharges(contractId).then((x) => {
+        if (!live) return;
+        setLoaded({ id: contractId, lines: x });
+        // Suggest the oldest unpaid month's remainder, else one month's price.
+        const now = THIS_YEAR * 12 + THIS_MONTH;
+        const first = x
+          .map((l) => ({ ym: l.year * 12 + l.month, left: (l.discountStatus === "Tasdiqlashga" ? l.basePrice : l.basePrice - l.discount) - l.paid }))
+          .filter((l) => l.left > 0 && l.ym <= now)
+          .sort((p, q) => p.ym - q.ym)[0];
+        setAmount((cur) => cur || String(first?.left ?? (monthly || "")));
+      });
+    return () => {
+      live = false;
+    };
+  }, [contractId, monthly]);
+  const nowYm = THIS_YEAR * 12 + THIS_MONTH;
+  const owed = (lines ?? [])
+    .map((l) => ({ ...l, ym: l.year * 12 + l.month, left: (l.discountStatus === "Tasdiqlashga" ? l.basePrice : l.basePrice - l.discount) - l.paid }))
+    .sort((a, b) => a.ym - b.ym);
+  const months = [...owed.map((l) => ({ year: l.year, month: l.month, left: l.left })), ...(owed.some((l) => l.ym === nowYm) ? [] : [{ year: THIS_YEAR, month: THIS_MONTH, left: null as number | null }])].sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
+  const firstDebt = owed.find((l) => l.left > 0 && l.ym <= nowYm);
+  const chosen = forYm ?? (firstDebt ? `${firstDebt.year}-${firstDebt.month}` : `${THIS_YEAR}-${THIS_MONTH}`);
+  const [forYear, forMonth] = chosen.split("-").map(Number);
+  const debtMonths = owed.filter((l) => l.left > 0 && l.ym <= nowYm);
   const myAccounts = db.accounts.filter((a) => a.cashType === cashType && a.responsibles.includes(session.userId));
   const [accountId, setAccountId] = useState("");
   const account = myAccounts.find((a) => a.id === accountId) ?? myAccounts[0];
@@ -292,7 +344,7 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
             disabled={!valid}
             onClick={() => {
               if (!c || !account) return;
-              addPayment({ contractId: c.id, amount: Number(amount), cashType, accountId: account.id, discountTypeId: discountType || null, discount: Number(discount) || 0, comment: comment || null, date: payDay });
+              addPayment({ contractId: c.id, amount: Number(amount), cashType, accountId: account.id, discountTypeId: discountType || null, discount: Number(discount) || 0, comment: comment || null, date: payDay, year: forYear, month: forMonth });
               reset();
               onClose();
             }}
@@ -331,8 +383,7 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
                           className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-surface-2"
                           onClick={() => {
                             setContractId(m.id);
-                            const debt = fin.get(m.id)?.debt ?? 0;
-                            setAmount(String(debt > 0 ? debt : fin.get(m.id)?.monthlyPrice ?? ""));
+                            setAmount("");
                           }}
                         >
                           <span>
@@ -347,6 +398,48 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
               </div>
             )}
           </Field>
+        )}
+
+        {c && (
+          <div className="flex flex-col gap-3">
+            {lines === null ? (
+              <p className="text-[13px] text-muted">Oylar yuklanmoqda…</p>
+            ) : debtMonths.length > 0 ? (
+              <div className="rounded-xl border border-danger/30 bg-danger-soft p-3 text-[13px]">
+                <p className="font-semibold text-danger">Qarzdor oylar</p>
+                <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                  {debtMonths.map((l) => (
+                    <li key={l.id}>
+                      {MONTHS[l.month - 1]} {l.year}: <b className="num">{money(l.left)}</b>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="text-[13px] text-success">Oʻtgan oylardan qarzi yoʻq</p>
+            )}
+            <Field label="Qaysi oy uchun" hint="Toʻlov shu oyning qarzidan ayiriladi">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={chosen}
+                  onChange={(e) => {
+                    setPick({ id: contractId, ym: e.target.value });
+                    const [y, m] = e.target.value.split("-").map(Number);
+                    const left = months.find((x) => x.year === y && x.month === m)?.left;
+                    if (left && left > 0) setAmount(String(left));
+                  }}
+                >
+                  {months.map((x) => (
+                    <option key={`${x.year}-${x.month}`} value={`${x.year}-${x.month}`}>
+                      {MONTHS[x.month - 1]} {x.year}
+                      {x.left === null ? " — hisoblanma yoʻq" : x.left > 0 ? ` — qarz ${money(x.left)}` : " — toʻlangan"}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          </div>
         )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

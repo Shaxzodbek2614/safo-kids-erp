@@ -4,23 +4,39 @@ import { useState } from "react";
 import { BadgePercent, Phone } from "lucide-react";
 import { useDb } from "@/lib/data/store";
 import { paymentCashTypes } from "@/lib/data/permissions";
-import { branchScope, contractStatus, financeIndex, groupLabel, lookups, studentName, THIS_MONTH } from "@/lib/data/calc";
+import { branchScope, contractStatus, financeIndex, groupLabel, lookups, studentName, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
 import { MONTHS, money, phone } from "@/lib/format";
 import { Badge, Button, Card, Empty, LinkButton, PageHeader, SearchInput, Table, Tabs, Td, Th } from "@/components/ui";
 import { ExcelButton } from "@/components/excel-button";
-import { ChargeDiscounts, ContractCard } from "@/components/contract-dialogs";
+import { MonthlyCharges, ContractCard } from "@/components/contract-dialogs";
 
 export default function DebtsPage() {
   const { db, session } = useDb();
   const scope = branchScope(db, session);
   const L = lookups(db);
   const fin = financeIndex(db);
-  const [tab, setTab] = useState<"month" | "total">("month");
+  const [tab, setTab] = useState<"month" | "total" | "months">("month");
+  const [ym, setYm] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [discountId, setDiscountId] = useState<string | null>(null);
   const [q, setQ] = useState("");
 
-  const value = (id: string) => (tab === "month" ? fin.get(id)?.monthDebt ?? 0 : fin.get(id)?.debt ?? 0);
+  // Debts per month (AppSheet's "Qarzdorlik (umumiy)" by month), only for the branches in view.
+  const inScope = new Set(db.contracts.filter((c) => scope.includes(c.branchId)).map((c) => c.id));
+  const owed = (db.monthDebts ?? []).filter((d) => inScope.has(d.contractId));
+  const byMonth = [...owed.reduce((m, d) => {
+    const k = `${d.year}-${d.month}`;
+    const cur = m.get(k) ?? { year: d.year, month: d.month, sum: 0, n: 0 };
+    cur.sum += d.final - d.paid;
+    cur.n += 1;
+    return m.set(k, cur);
+  }, new Map<string, { year: number; month: number; sum: number; n: number }>()).values()].sort((a, b) => b.year * 12 + b.month - (a.year * 12 + a.month));
+  const nowYm = THIS_YEAR * 12 + THIS_MONTH;
+  const latestDue = byMonth.find((m) => m.year * 12 + m.month <= nowYm);
+  const pickedYm = ym ?? (latestDue ? `${latestDue.year}-${latestDue.month}` : null);
+  const monthDebt = new Map(owed.filter((d) => `${d.year}-${d.month}` === pickedYm).map((d) => [d.contractId, d.final - d.paid]));
+
+  const value = (id: string) => (tab === "month" ? fin.get(id)?.monthDebt ?? 0 : tab === "months" ? monthDebt.get(id) ?? 0 : fin.get(id)?.debt ?? 0);
   const debtors = db.contracts
     .filter((c) => scope.includes(c.branchId) && value(c.id) !== 0);
   const rows = debtors
@@ -56,10 +72,36 @@ export default function DebtsPage() {
             items={[
               { value: "month", label: `Shu oy (${MONTHS[THIS_MONTH - 1]})` },
               { value: "total", label: "Umumiy qarz" },
+              { value: "months", label: "Oylar boʻyicha" },
             ]}
           />
           <SearchInput value={q} onChange={setQ} placeholder="Bola yoki ota-ona ismi" />
         </div>
+        {tab === "months" && (
+          <div className="flex flex-wrap gap-2 border-b border-border p-4">
+            {byMonth.length === 0 && <p className="text-sm text-muted">Hech bir oyda qarz yoʻq</p>}
+            {byMonth.map((m) => {
+              const k = `${m.year}-${m.month}`;
+              const future = m.year * 12 + m.month > nowYm;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={pickedYm === k}
+                  onClick={() => setYm(k)}
+                  className={`rounded-xl border px-3 py-2 text-left text-sm ${pickedYm === k ? "border-primary bg-primary-soft text-primary-ink" : "border-border-strong hover:bg-surface-2"}`}
+                >
+                  <span className="block font-semibold">
+                    {MONTHS[m.month - 1]} {m.year}
+                    {future && <span className="font-normal text-muted"> · oldindan</span>}
+                  </span>
+                  <span className="num block font-extrabold text-danger">{money(m.sum)}</span>
+                  <span className="block text-xs text-muted">{m.n} ta bola</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         {rows.length === 0 ? (
           <Empty title="Qarzdor yoʻq" />
         ) : (
@@ -70,7 +112,7 @@ export default function DebtsPage() {
                 <Th>Guruh</Th>
                 <Th>Ota-ona</Th>
                 <Th right>Oylik narx</Th>
-                <Th right>{tab === "month" ? "Shu oy qarzi" : "Jami qarz"}</Th>
+                <Th right>{tab === "month" ? "Shu oy qarzi" : tab === "months" ? "Shu oy uchun qarz" : "Jami qarz"}</Th>
                 <Th />
               </tr>
             </thead>
@@ -106,7 +148,7 @@ export default function DebtsPage() {
                         <Phone size={16} aria-hidden="true" />
                       </a>
                       <Button size="sm" variant="secondary" onClick={() => setDiscountId(c.id)}>
-                        <BadgePercent size={15} aria-hidden="true" /> Chegirma
+                        <BadgePercent size={15} aria-hidden="true" /> Oylik summa
                       </Button>
                       {paymentCashTypes(session.role, session.userId, db.accounts).length > 0 && (
                         <LinkButton href={`/tolovlar?yangi=1&shartnoma=${c.id}`} size="sm" variant="secondary">
@@ -127,7 +169,7 @@ export default function DebtsPage() {
       })()}
       {(() => {
         const c = db.contracts.find((x) => x.id === discountId);
-        return c ? <ChargeDiscounts key={c.id} contract={c} onClose={() => setDiscountId(null)} /> : null;
+        return c ? <MonthlyCharges key={c.id} contract={c} onClose={() => setDiscountId(null)} /> : null;
       })()}
     </>
   );
