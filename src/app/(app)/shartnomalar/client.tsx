@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
+import type { ReactNode } from "react";
 import { useDb } from "@/lib/data/store";
 import { branchScope, contractStatus, financeIndex, groupLabel, lookups, studentName } from "@/lib/data/calc";
 import type { ContractStatus } from "@/lib/data/types";
@@ -13,6 +14,21 @@ import type { Contract } from "@/lib/data/types";
 
 const TONE: Record<ContractStatus, Tone> = { Faol: "success", Rejada: "info", Nofaol: "neutral" };
 
+type SortKey = "start" | "end" | "paid" | "debt";
+
+/** A column header that sorts the table: first click biggest/newest first, next click the other way. */
+function SortTh({ label, k, sort, onSort, right }: { label: ReactNode; k: SortKey; sort: { key: SortKey; desc: boolean }; onSort: (k: SortKey) => void; right?: boolean }) {
+  const on = sort.key === k;
+  return (
+    <Th right={right} sort={on ? (sort.desc ? "descending" : "ascending") : undefined}>
+      <button type="button" onClick={() => onSort(k)} className={`inline-flex items-center gap-1 uppercase hover:text-primary ${on ? "text-text" : ""}`}>
+        {label}
+        {on ? sort.desc ? <ArrowDown size={14} aria-hidden="true" /> : <ArrowUp size={14} aria-hidden="true" /> : <ArrowDown size={14} aria-hidden="true" className="opacity-30" />}
+      </button>
+    </Th>
+  );
+}
+
 export default function ContractsPage() {
   const { db, session } = useDb();
   const scope = branchScope(db, session);
@@ -23,7 +39,8 @@ export default function ContractsPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [teacherId, setTeacherId] = useState("");
   const [groupId, setGroupId] = useState("");
-  const [newestFirst, setNewestFirst] = useState(true);
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "start", desc: true });
+  const onSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: true }));
   const opened: Contract | undefined = db.contracts.find((c) => c.id === openId);
 
   // Teacher filter: the groups a person leads or assists, then their children.
@@ -44,7 +61,15 @@ export default function ContractsPage() {
   const rows = all
     .filter(byTab)
     .filter((c) => !q || `${studentName(L, c.studentId)} ${c.number} ${c.fatherName} ${c.fatherPhone}`.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => (newestFirst ? b.startDate.localeCompare(a.startDate) : a.startDate.localeCompare(b.startDate)));
+    .sort((a, b) => {
+      const v = (c: Contract): string | number =>
+        sort.key === "paid" ? fin.get(c.id)?.paid ?? 0 : sort.key === "debt" ? fin.get(c.id)?.debt ?? 0 : sort.key === "end" ? c.endDate ?? "9999" : c.startDate;
+      const x = v(a);
+      const y = v(b);
+      const d = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
+      return (sort.desc ? -d : d) || b.startDate.localeCompare(a.startDate);
+    });
+  const split = tab === "Nofaol";
 
   return (
     <>
@@ -52,7 +77,11 @@ export default function ContractsPage() {
       <Tabs
         className="mb-4"
         value={tab}
-        onChange={setTab}
+        onChange={(v) => {
+          setTab(v);
+          // The end-date column exists only on Nofaol.
+          if (v !== "Nofaol" && sort.key === "end") setSort({ key: "start", desc: true });
+        }}
         items={[
           { value: "Faol", label: "Faol", count: count("Faol") },
           { value: "Rejada", label: "Rejada", count: count("Rejada") },
@@ -137,22 +166,19 @@ export default function ContractsPage() {
               <tr>
                 <Th>Shartnoma</Th>
                 <Th>Guruh</Th>
-                <Th>Status</Th>
-                <Th sort={newestFirst ? "descending" : "ascending"}>
-                  <button
-                    type="button"
-                    onClick={() => setNewestFirst(!newestFirst)}
-                    title={newestFirst ? "Eng yangilari birinchi. Bosing — eskilari birinchi" : "Eng eskilari birinchi. Bosing — yangilari birinchi"}
-                    className="inline-flex items-center gap-1 uppercase hover:text-primary"
-                  >
-                    Muddat
-                    {newestFirst ? <ArrowDown size={14} aria-hidden="true" /> : <ArrowUp size={14} aria-hidden="true" />}
-                  </button>
-                </Th>
+                {!split && <Th>Status</Th>}
+{split ? (
+                  <>
+                    <SortTh label="Boshlangan" k="start" sort={sort} onSort={onSort} />
+                    <SortTh label="Tugagan" k="end" sort={sort} onSort={onSort} />
+                  </>
+                ) : (
+                  <SortTh label="Muddat" k="start" sort={sort} onSort={onSort} />
+                )}
                 <Th>Ota-ona</Th>
                 <Th right>Oylik narx</Th>
-                <Th right>Toʻlangan</Th>
-                <Th right>Qarz</Th>
+                <SortTh label="Toʻlangan" k="paid" sort={sort} onSort={onSort} right />
+                <SortTh label="Qarz" k="debt" sort={sort} onSort={onSort} right />
               </tr>
             </thead>
             <tbody>
@@ -171,12 +197,21 @@ export default function ContractsPage() {
                       </p>
                     </Td>
                     <Td className="max-w-56 truncate">{groupLabel(L, c.groupId)}</Td>
-                    <Td>
-                      <Badge tone={TONE[st]}>{st}</Badge>
-                    </Td>
-                    <Td className="text-muted">
-                      {date(c.startDate)} — {c.endDate ? date(c.endDate) : "…"}
-                    </Td>
+                    {!split && (
+                      <Td>
+                        <Badge tone={TONE[st]}>{st}</Badge>
+                      </Td>
+                    )}
+                    {split ? (
+                      <>
+                        <Td className="text-muted">{date(c.startDate)}</Td>
+                        <Td className="text-muted">{c.endDate ? date(c.endDate) : "—"}</Td>
+                      </>
+                    ) : (
+                      <Td className="text-muted">
+                        {date(c.startDate)} — {c.endDate ? date(c.endDate) : "…"}
+                      </Td>
+                    )}
                     <Td>
                       <p>{c.fatherName}</p>
                       <p className="text-xs text-muted">{phone(c.fatherPhone)}</p>
