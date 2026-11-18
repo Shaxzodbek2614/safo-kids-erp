@@ -319,10 +319,11 @@ export function Table({ children, className }: { children: ReactNode; className?
     </div>
   );
 }
-export function Th({ children, right, className }: { children?: ReactNode; right?: boolean; className?: string }) {
+export function Th({ children, right, className, sort }: { children?: ReactNode; right?: boolean; className?: string; sort?: "ascending" | "descending" }) {
   return (
     <th
       scope="col"
+      aria-sort={sort}
       className={cn(
         "sticky top-0 whitespace-nowrap border-b border-border bg-surface-2 px-4 py-2.5 text-left text-xs font-bold uppercase tracking-wide text-muted",
         right && "text-right",

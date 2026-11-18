@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { useDb } from "@/lib/data/store";
 import { branchScope, contractStatus, financeIndex, groupLabel, lookups, studentName } from "@/lib/data/calc";
 import type { ContractStatus } from "@/lib/data/types";
@@ -22,6 +23,7 @@ export default function ContractsPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [teacherId, setTeacherId] = useState("");
   const [groupId, setGroupId] = useState("");
+  const [newestFirst, setNewestFirst] = useState(true);
   const opened: Contract | undefined = db.contracts.find((c) => c.id === openId);
 
   // Teacher filter: the groups a person leads or assists, then their children.
@@ -42,7 +44,7 @@ export default function ContractsPage() {
   const rows = all
     .filter(byTab)
     .filter((c) => !q || `${studentName(L, c.studentId)} ${c.number} ${c.fatherName} ${c.fatherPhone}`.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => b.startDate.localeCompare(a.startDate));
+    .sort((a, b) => (newestFirst ? b.startDate.localeCompare(a.startDate) : a.startDate.localeCompare(b.startDate)));
 
   return (
     <>
@@ -136,7 +138,17 @@ export default function ContractsPage() {
                 <Th>Shartnoma</Th>
                 <Th>Guruh</Th>
                 <Th>Status</Th>
-                <Th>Muddat</Th>
+                <Th sort={newestFirst ? "descending" : "ascending"}>
+                  <button
+                    type="button"
+                    onClick={() => setNewestFirst(!newestFirst)}
+                    title={newestFirst ? "Eng yangilari birinchi. Bosing — eskilari birinchi" : "Eng eskilari birinchi. Bosing — yangilari birinchi"}
+                    className="inline-flex items-center gap-1 uppercase hover:text-primary"
+                  >
+                    Muddat
+                    {newestFirst ? <ArrowDown size={14} aria-hidden="true" /> : <ArrowUp size={14} aria-hidden="true" />}
+                  </button>
+                </Th>
                 <Th>Ota-ona</Th>
                 <Th right>Oylik narx</Th>
                 <Th right>Toʻlangan</Th>
