@@ -76,6 +76,10 @@ export const addTransfer = (t: Parameters<typeof api.addTransfer>[0]) => run(api
 export const confirmTransfer = (id: string) => run(api.confirmTransfer(id));
 export const addExpense = (e: Parameters<typeof api.addExpense>[0]) => run(api.addExpense(e));
 export const addCashFlow = (c: Parameters<typeof api.addCashFlow>[0]) => run(api.addCashFlow(c));
+export const updateCashFlow = (id: string, c: Parameters<typeof api.updateCashFlow>[1]) => run(api.updateCashFlow(id, c));
+export const deleteCashFlow = (id: string) => run(api.deleteCashFlow(id));
+export const updateExpense = (id: string, e: Parameters<typeof api.updateExpense>[1]) => run(api.updateExpense(id, e));
+export const deleteExpense = (id: string) => run(api.deleteExpense(id));
 export const addSalaryPayment = (p: Parameters<typeof api.addSalaryPayment>[0]) => run(api.addSalaryPayment(p));
 export const setSalaryRate = (role: string, kind: string, amount: number) => run(api.setSalaryRate(role, kind, amount));
 export const addLead = (l: Parameters<typeof api.addLead>[0]) => run(api.addLead(l));

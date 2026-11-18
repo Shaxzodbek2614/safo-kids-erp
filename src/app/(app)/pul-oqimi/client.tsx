@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, Plus } from "lucide-react";
-import { addCashFlow, addTransfer, confirmTransfer, useDb } from "@/lib/data/store";
+import { ArrowRight, Pencil, Plus } from "lucide-react";
+import { addCashFlow, addTransfer, confirmTransfer, deleteCashFlow, updateCashFlow, useDb } from "@/lib/data/store";
 import { canSeeExternalFlow, canSeeInternalFlow } from "@/lib/data/permissions";
-import { creditorBalance, lookups, seesAllBranches } from "@/lib/data/calc";
+import { creditorBalance, lookups, seesAllBranches, TODAY } from "@/lib/data/calc";
+import type { CashFlow } from "@/lib/data/types";
 import { cn, date, money } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, Empty, Field, Input, Modal, PageHeader, Select, Table, Tabs, Td, Textarea, Th } from "@/components/ui";
 
@@ -14,6 +15,10 @@ export default function CashFlowPage() {
   const top = seesAllBranches(session);
   const [tab, setTab] = useState<"internal" | "external">("internal");
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<CashFlow | null>(null);
+  const [payBy, setPayBy] = useState<"all" | "Cash" | "Card">("all");
+  const flowType = (f: CashFlow) => (L.account.get(f.accountId ?? "")?.cashType === "Card" ? "Card" : "Cash");
+  const flows = db.cashFlows.filter((f) => payBy === "all" || flowType(f) === payBy).sort((a, b) => b.date.localeCompare(a.date));
 
   const mine = (id: string) => top || (L.account.get(id)?.responsibles.includes(session.userId) ?? false);
   const transfers = db.transfers.filter((t) => mine(t.fromAccountId) || mine(t.toAccountId)).sort((a, b) => b.date.localeCompare(a.date));
@@ -89,7 +94,7 @@ export default function CashFlowPage() {
           </Table>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[17rem_minmax(0,1fr)]">
           <Card className="self-start">
             <CardHeader title="Qarz beruvchilar" subtitle="Manfiy — bizning qarzimiz" />
             <ul className="divide-y divide-border">
@@ -104,8 +109,19 @@ export default function CashFlowPage() {
               })}
             </ul>
           </Card>
-          <Card className="xl:col-span-2">
-            <CardHeader title="Qarz olish va qaytarish" />
+          <Card className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+              <h2 className="text-base font-bold">Qarz olish va qaytarish</h2>
+              <Tabs
+                value={payBy}
+                onChange={setPayBy}
+                items={[
+                  { value: "all", label: "Hammasi", count: db.cashFlows.length },
+                  { value: "Cash", label: "Naqd", count: db.cashFlows.filter((f) => flowType(f) === "Cash").length },
+                  { value: "Card", label: "Karta", count: db.cashFlows.filter((f) => flowType(f) === "Card").length },
+                ]}
+              />
+            </div>
             <Table>
               <thead>
                 <tr>
@@ -113,32 +129,54 @@ export default function CashFlowPage() {
                   <Th>Qarz beruvchi</Th>
                   <Th>Amal</Th>
                   <Th right>Summa</Th>
+                  <Th>Toʻlov</Th>
                   <Th>Izoh</Th>
+                  <Th />
                 </tr>
               </thead>
               <tbody>
-                {[...db.cashFlows]
-                  .sort((a, b) => b.date.localeCompare(a.date))
-                  .map((f) => (
-                    <tr key={f.id}>
-                      <Td className="text-muted">{date(f.date)}</Td>
-                      <Td className="font-semibold">{L.creditor.get(f.creditorId)?.name}</Td>
-                      <Td>
-                        <Badge tone={f.amount < 0 ? "info" : "primary"}>{f.amount < 0 ? "Qarz olindi" : "Qaytarildi"}</Badge>
-                      </Td>
-                      <Td right className="font-semibold">
-                        {money(Math.abs(f.amount))}
-                      </Td>
-                      <Td className="text-muted">{f.comment ?? "—"}</Td>
-                    </tr>
-                  ))}
+                {flows.length === 0 && (
+                  <tr>
+                    <Td className="text-muted">Yozuv yoʻq</Td>
+                  </tr>
+                )}
+                {flows.map((f) => (
+                  <tr key={f.id} className="cursor-pointer hover:bg-surface-2" onClick={() => setEditing(f)}>
+                    <Td className="text-muted">{date(f.date)}</Td>
+                    <Td className="font-semibold">{L.creditor.get(f.creditorId)?.name}</Td>
+                    <Td>
+                      <Badge tone={f.amount < 0 ? "info" : "primary"}>{f.amount < 0 ? "Qarz olindi" : "Qaytarildi"}</Badge>
+                    </Td>
+                    <Td right className="font-semibold">
+                      {money(Math.abs(f.amount))}
+                    </Td>
+                    <Td>
+                      <Badge tone={flowType(f) === "Card" ? "info" : "neutral"}>{flowType(f) === "Card" ? "Karta" : "Naqd"}</Badge>
+                    </Td>
+                    <Td className="max-w-64 text-muted">
+                      <span className="line-clamp-2">{f.comment ?? "—"}</span>
+                    </Td>
+                    <Td className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => setEditing(f)}
+                        aria-label="Tahrirlash"
+                        title="Tahrirlash"
+                        className="inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-primary-soft hover:text-primary"
+                      >
+                        <Pencil size={15} aria-hidden="true" />
+                      </button>
+                    </Td>
+                  </tr>
+                ))}
               </tbody>
             </Table>
           </Card>
         </div>
       )}
 
-      {tab === "internal" || !showExternal ? <NewTransfer open={adding} onClose={() => setAdding(false)} /> : <NewCashFlow open={adding} onClose={() => setAdding(false)} />}
+      {tab === "internal" || !showExternal ? <NewTransfer open={adding} onClose={() => setAdding(false)} /> : adding && <CashFlowForm onClose={() => setAdding(false)} />}
+      {editing && <CashFlowForm key={editing.id} flow={editing} onClose={() => setEditing(null)} />}
     </>
   );
 }
@@ -211,27 +249,54 @@ function NewTransfer({ open, onClose }: { open: boolean; onClose: () => void }) 
   );
 }
 
-function NewCashFlow({ open, onClose }: { open: boolean; onClose: () => void }) {
+const yearAgo = () => new Date(Date.parse(TODAY) - 366 * 86_400_000).toISOString().slice(0, 10);
+
+/** Adds a borrowing or repayment, or edits and deletes one when `flow` is given. */
+function CashFlowForm({ flow, onClose }: { flow?: CashFlow; onClose: () => void }) {
   const { db } = useDb();
-  const [creditorId, setCreditorId] = useState(db.creditors[0].id);
-  const [kind, setKind] = useState<"in" | "out">("in");
-  const [amount, setAmount] = useState("");
-  const [comment, setComment] = useState("");
+  const L = lookups(db);
+  const [creditorId, setCreditorId] = useState(flow?.creditorId ?? db.creditors[0]?.id ?? "");
+  const [kind, setKind] = useState<"in" | "out">(flow && flow.amount > 0 ? "out" : "in");
+  const [cashType, setCashType] = useState<"Cash" | "Card">(flow && L.account.get(flow.accountId ?? "")?.cashType === "Card" ? "Card" : "Cash");
+  const [amount, setAmount] = useState(flow ? String(Math.abs(flow.amount)) : "");
+  const [day, setDay] = useState(flow?.date ?? TODAY);
+  const [comment, setComment] = useState(flow?.comment ?? "");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const account = cashType === "Card" ? db.accounts.find((a) => a.cashType === "Card") : db.accounts.find((a) => a.name === "Bosh hisob");
+  const dateOk = Boolean(day) && day <= TODAY && day >= yearAgo();
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
-      title="Tashqi pul oqimi"
+      title={flow ? "Yozuvni tahrirlash" : "Tashqi pul oqimi"}
       footer={
         <>
+          {flow &&
+            (confirmDelete ? (
+              <Button
+                variant="danger"
+                className="mr-auto"
+                onClick={() => {
+                  deleteCashFlow(flow.id);
+                  onClose();
+                }}
+              >
+                Ha, oʻchirilsin
+              </Button>
+            ) : (
+              <Button variant="secondary" className="mr-auto text-danger" onClick={() => setConfirmDelete(true)}>
+                Oʻchirish
+              </Button>
+            ))}
           <Button variant="secondary" onClick={onClose}>
             Bekor qilish
           </Button>
           <Button
-            disabled={!Number(amount)}
+            disabled={!Number(amount) || !creditorId || !account || !dateOk}
             onClick={() => {
-              addCashFlow({ creditorId, kind, amount: Number(amount), comment: comment || null });
-              setAmount("");
+              const c = { creditorId, kind, cashType, amount: Number(amount), comment: comment.trim() || null, date: day };
+              if (flow) updateCashFlow(flow.id, c);
+              else addCashFlow(c);
               onClose();
             }}
           >
@@ -259,6 +324,17 @@ function NewCashFlow({ open, onClose }: { open: boolean; onClose: () => void }) 
               <option value="out">Qarz qaytarildi (kassadan chiqadi)</option>
             </Select>
           )}
+        </Field>
+        <Field label="Toʻlov shakli" hint={`Hisob: ${account?.name ?? "—"}`}>
+          {(id) => (
+            <Select id={id} value={cashType} onChange={(e) => setCashType(e.target.value as "Cash")}>
+              <option value="Cash">Naqd</option>
+              <option value="Card">Karta</option>
+            </Select>
+          )}
+        </Field>
+        <Field label="Sana" hint={dateOk ? undefined : "Bugundan bir yil ichida"}>
+          {(id) => <Input id={id} type="date" min={yearAgo()} max={TODAY} value={day} onChange={(e) => setDay(e.target.value)} />}
         </Field>
         <Field label="Summa (soʻm)" className="sm:col-span-2">
           {(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}

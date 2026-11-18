@@ -212,35 +212,103 @@ export async function confirmTransfer(id: string) {
   });
 }
 
-export async function addExpense(e: { categoryId: string; name: string; quantity: number; unitPrice: number; cashType: "Cash" | "Card"; comment: string | null }) {
+type ExpenseInput = { categoryId: string; name: string; quantity: number; unitPrice: number; cashType: "Cash" | "Card"; comment: string | null; date?: string | null };
+
+/** Checks an expense form; cash always leaves the head account, never a branch cash desk. */
+async function expenseRow(u: SessionUser, e: ExpenseInput) {
+  if (!isCashDesk(u.role)) deny();
+  const [cat] = await db.select().from(s.expenseCategories).where(eq(s.expenseCategories.id, e.categoryId));
+  if (!cat) deny("Kategoriya topilmadi");
+  if (u.role !== "Admin" && !cat.allowedRoles.includes(u.role)) deny("Bu kategoriyaga xarajat kirita olmaysiz");
+  if (e.cashType !== "Cash" && e.cashType !== "Card") deny("Toʻlov shakli notoʻgʻri");
+  const accounts = await db.select().from(s.accounts);
+  const account = e.cashType === "Cash" ? accounts.find((a) => a.name === "Bosh hisob") : accounts.find((a) => a.cashType === "Card");
+  if (!account) deny("Hisob topilmadi");
+  const name = clean(e.name) ?? deny("Nomi kerak");
+  const quantity = Number(e.quantity);
+  if (!(quantity > 0)) deny("Soni notoʻgʻri");
+  const unitPrice = money(e.unitPrice);
+  if (!(unitPrice > 0)) deny("Narxi notoʻgʻri");
+  const date = paymentDay(u, e.date);
+  return { date, ...period(date), categoryId: cat.id, name: name as string, quantity, unitPrice, cashType: e.cashType, accountId: account!.id, comment: clean(e.comment) };
+}
+
+/** Admin and Bosh menejer change any expense; others only their own. */
+async function ownExpense(u: SessionUser, id: string) {
+  if (!isCashDesk(u.role)) deny();
+  const [x] = await db.select().from(s.expenses).where(eq(s.expenses.id, id));
+  if (!x) deny("Xarajat topilmadi");
+  if (!seesAll(u) && x.createdBy !== u.id) deny("Faqat oʻzingiz kiritgan xarajatni oʻzgartira olasiz");
+  return x;
+}
+
+export async function addExpense(e: ExpenseInput) {
   return act(async (u) => {
-    if (!isCashDesk(u.role)) deny();
-    const [cat] = await db.select().from(s.expenseCategories).where(eq(s.expenseCategories.id, e.categoryId));
-    if (!cat) deny("Kategoriya topilmadi");
-    if (u.role !== "Admin" && !cat.allowedRoles.includes(u.role)) deny("Bu kategoriyaga xarajat kirita olmaysiz");
-    // Cash always leaves the head account, never a branch cash desk.
-    const accounts = await db.select().from(s.accounts);
-    const account = e.cashType === "Cash" ? accounts.find((a) => a.name === "Bosh hisob") : accounts.find((a) => a.cashType === "Card");
-    if (!account) deny("Hisob topilmadi");
-    const name = clean(e.name) ?? deny("Nomi kerak");
-    const quantity = Number(e.quantity);
-    if (!(quantity > 0)) deny("Soni notoʻgʻri");
-    const date = todayIso();
-    const row = { id: newId(), branchId: null, date, ...period(date), categoryId: cat.id, name: name as string, quantity, unitPrice: money(e.unitPrice), cashType: e.cashType, accountId: account!.id, comment: clean(e.comment), createdBy: u.id };
+    const row = { id: newId(), branchId: null, ...(await expenseRow(u, e)), createdBy: u.id };
     await db.insert(s.expenses).values(row);
     await log("expenses", row.id, "insert", null, row, u);
   });
 }
 
-export async function addCashFlow(c: { creditorId: string; kind: "in" | "out"; amount: number; comment: string | null }) {
+export async function updateExpense(id: string, e: ExpenseInput) {
   return act(async (u) => {
-    if (!canSeeExternalFlow(u.role)) deny();
-    const accounts = await db.select().from(s.accounts);
-    const head = accounts.find((a) => a.name === "Bosh hisob");
-    const amount = money(c.amount);
-    const row = { id: newId(), date: todayIso(), creditorId: c.creditorId, amount: c.kind === "in" ? -amount : amount, accountId: head?.id ?? null, comment: clean(c.comment), createdBy: u.id };
+    const old = await ownExpense(u, id);
+    const row = await expenseRow(u, e);
+    await db.update(s.expenses).set({ ...row, updatedBy: u.id }).where(eq(s.expenses.id, id));
+    await log("expenses", id, "update", old, row, u);
+  });
+}
+
+export async function deleteExpense(id: string) {
+  return act(async (u) => {
+    const old = await ownExpense(u, id);
+    await db.delete(s.expenses).where(eq(s.expenses.id, id));
+    await log("expenses", id, "delete", old, null, u);
+  });
+}
+
+type CashFlowInput = { creditorId: string; kind: "in" | "out"; amount: number; cashType: "Cash" | "Card"; comment: string | null; date?: string | null };
+
+/** Borrowed money comes into, and repayments leave, the head account (cash) or the card account. */
+async function cashFlowRow(u: SessionUser, c: CashFlowInput) {
+  if (!canSeeExternalFlow(u.role)) deny();
+  const [cr] = await db.select({ id: s.creditors.id }).from(s.creditors).where(eq(s.creditors.id, c.creditorId));
+  if (!cr) deny("Qarz beruvchi topilmadi");
+  if (c.kind !== "in" && c.kind !== "out") deny();
+  const accounts = await db.select().from(s.accounts);
+  const account = c.cashType === "Card" ? accounts.find((a) => a.cashType === "Card") : c.cashType === "Cash" ? accounts.find((a) => a.name === "Bosh hisob") : deny("Toʻlov shakli notoʻgʻri");
+  if (!account) deny("Hisob topilmadi");
+  const amount = money(c.amount);
+  if (!(amount > 0)) deny("Summa notoʻgʻri");
+  return { date: paymentDay(u, c.date), creditorId: c.creditorId, amount: c.kind === "in" ? -amount : amount, accountId: account!.id, comment: clean(c.comment) };
+}
+
+export async function addCashFlow(c: CashFlowInput) {
+  return act(async (u) => {
+    const row = { id: newId(), ...(await cashFlowRow(u, c)), createdBy: u.id };
     await db.insert(s.cashFlows).values(row);
     await log("cash_flows", row.id, "insert", null, row, u);
+  });
+}
+
+export async function updateCashFlow(id: string, c: CashFlowInput) {
+  return act(async (u) => {
+    if (!canSeeExternalFlow(u.role)) deny();
+    const [old] = await db.select().from(s.cashFlows).where(eq(s.cashFlows.id, id));
+    if (!old) deny("Yozuv topilmadi");
+    const row = await cashFlowRow(u, c);
+    await db.update(s.cashFlows).set({ ...row, updatedBy: u.id }).where(eq(s.cashFlows.id, id));
+    await log("cash_flows", id, "update", old, row, u);
+  });
+}
+
+export async function deleteCashFlow(id: string) {
+  return act(async (u) => {
+    if (!canSeeExternalFlow(u.role)) deny();
+    const [old] = await db.select().from(s.cashFlows).where(eq(s.cashFlows.id, id));
+    if (!old) deny("Yozuv topilmadi");
+    await db.delete(s.cashFlows).where(eq(s.cashFlows.id, id));
+    await log("cash_flows", id, "delete", old, null, u);
   });
 }
 

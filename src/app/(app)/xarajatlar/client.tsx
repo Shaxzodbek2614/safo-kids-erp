@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Plus } from "lucide-react";
-import { addExpense, useDb } from "@/lib/data/store";
-import { branchScope, lookups, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
-import { CASH_LABEL, type CashType } from "@/lib/data/types";
+import { Pencil, Plus } from "lucide-react";
+import { addExpense, deleteExpense, updateExpense, useDb } from "@/lib/data/store";
+import { branchScope, lookups, seesAllBranches, THIS_MONTH, THIS_YEAR, TODAY } from "@/lib/data/calc";
+import { CASH_LABEL, type CashType, type Expense } from "@/lib/data/types";
 import { MONTHS, date, money } from "@/lib/format";
 import { Button, Card, CardHeader, Field, Input, Modal, PageHeader, Progress, Select, Table, Td, Textarea, Th } from "@/components/ui";
 import { ExcelButton } from "@/components/excel-button";
@@ -15,6 +15,8 @@ export default function ExpensesPage() {
   const L = lookups(db);
   const [month, setMonth] = useState(THIS_MONTH - 1);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Expense | null>(null);
+  const canEdit = (e: Expense) => seesAllBranches(session) || e.createdBy === session.userId;
 
   const rows = db.expenses
     .filter((e) => (e.branchId === null || scope.includes(e.branchId)) && e.year === THIS_YEAR && e.month === month)
@@ -66,6 +68,7 @@ export default function ExpensesPage() {
                 <Th right>Narxi</Th>
                 <Th right>Jami</Th>
                 <Th>Toʻlov</Th>
+                <Th />
               </tr>
             </thead>
             <tbody>
@@ -80,6 +83,19 @@ export default function ExpensesPage() {
                     {money(e.quantity * e.unitPrice)}
                   </Td>
                   <Td className="text-muted">{L.account.get(e.accountId)?.name}</Td>
+                  <Td className="text-right">
+                    {canEdit(e) && (
+                      <button
+                        type="button"
+                        onClick={() => setEditing(e)}
+                        aria-label={`${e.name} — tahrirlash`}
+                        title="Tahrirlash"
+                        className="inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-primary-soft hover:text-primary"
+                      >
+                        <Pencil size={15} aria-hidden="true" />
+                      </button>
+                    )}
+                  </Td>
                 </tr>
               ))}
             </tbody>
@@ -100,35 +116,68 @@ export default function ExpensesPage() {
           </ul>
         </Card>
       </div>
-      <NewExpense open={adding} onClose={() => setAdding(false)} />
+      {adding && <ExpenseForm onClose={() => setAdding(false)} />}
+      {editing && <ExpenseForm key={editing.id} expense={editing} onClose={() => setEditing(null)} />}
     </>
   );
 }
 
-function NewExpense({ open, onClose }: { open: boolean; onClose: () => void }) {
+const daysAgo = (n: number) => new Date(Date.parse(TODAY) - n * 86_400_000).toISOString().slice(0, 10);
+
+/** Adds an expense, or edits and deletes one when `expense` is given. */
+function ExpenseForm({ expense, onClose }: { expense?: Expense; onClose: () => void }) {
   const { db, session } = useDb();
   // Categories list which roles may use them; Admin may use all.
-  const categories = db.expenseCategories.filter((c) => session.role === "Admin" || c.allowedRoles.includes(session.role));
-  const [f, setF] = useState({ categoryId: categories[0]?.id ?? "", name: "", quantity: "1", unitPrice: "", cashType: "Cash" as CashType, comment: "" });
+  const categories = db.expenseCategories.filter((c) => session.role === "Admin" || c.allowedRoles.includes(session.role) || c.id === expense?.categoryId);
+  const [f, setF] = useState({
+    categoryId: expense?.categoryId ?? categories[0]?.id ?? "",
+    name: expense?.name ?? "",
+    quantity: String(expense?.quantity ?? 1),
+    unitPrice: expense ? String(expense.unitPrice) : "",
+    cashType: (expense?.cashType === "Card" ? "Card" : "Cash") as CashType,
+    comment: expense?.comment ?? "",
+    date: expense?.date ?? TODAY,
+  });
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   // Cash always leaves the head office account, never a branch cash desk.
   const account = f.cashType === "Cash" ? db.accounts.find((a) => a.name === "Bosh hisob") : db.accounts.find((a) => a.cashType === "Card");
   const total = Number(f.quantity) * Number(f.unitPrice);
+  const oldest = daysAgo(seesAllBranches(session) ? 366 : 31);
+  const dateOk = Boolean(f.date) && f.date <= TODAY && f.date >= oldest;
+  const payload = () => ({ categoryId: f.categoryId, name: f.name, quantity: Number(f.quantity), unitPrice: Number(f.unitPrice), cashType: f.cashType as "Cash", comment: f.comment || null, date: f.date });
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
-      title="Xarajat qoʻshish"
+      title={expense ? "Xarajatni tahrirlash" : "Xarajat qoʻshish"}
       footer={
         <>
+          {expense &&
+            (confirmDelete ? (
+              <Button
+                variant="danger"
+                className="mr-auto"
+                onClick={() => {
+                  deleteExpense(expense.id);
+                  onClose();
+                }}
+              >
+                Ha, oʻchirilsin
+              </Button>
+            ) : (
+              <Button variant="secondary" className="mr-auto text-danger" onClick={() => setConfirmDelete(true)}>
+                Oʻchirish
+              </Button>
+            ))}
           <Button variant="secondary" onClick={onClose}>
             Bekor qilish
           </Button>
           <Button
-            disabled={!f.name || !total || !account}
+            disabled={!f.name.trim() || !total || !account || !dateOk}
             onClick={() => {
-              addExpense({ categoryId: f.categoryId, name: f.name, quantity: Number(f.quantity), unitPrice: Number(f.unitPrice), cashType: f.cashType as "Cash", comment: f.comment || null });
-              setF({ ...f, name: "", unitPrice: "", quantity: "1", comment: "" });
+              if (expense) updateExpense(expense.id, payload());
+              else addExpense(payload());
               onClose();
             }}
           >
@@ -138,7 +187,7 @@ function NewExpense({ open, onClose }: { open: boolean; onClose: () => void }) {
       }
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Kategoriya" className="sm:col-span-2">
+        <Field label="Kategoriya">
           {(id) => (
             <Select id={id} value={f.categoryId} onChange={set("categoryId")}>
               {categories.map((c) => (
@@ -148,6 +197,9 @@ function NewExpense({ open, onClose }: { open: boolean; onClose: () => void }) {
               ))}
             </Select>
           )}
+        </Field>
+        <Field label="Sana" hint={dateOk ? undefined : seesAllBranches(session) ? "Bugundan bir yil ichida" : "Oxirgi 31 kun ichida"}>
+          {(id) => <Input id={id} type="date" min={oldest} max={TODAY} value={f.date} onChange={set("date")} />}
         </Field>
         <Field label="Nomi" className="sm:col-span-2">
           {(id) => <Input id={id} value={f.name} onChange={set("name")} placeholder="Masalan, Sabzavotlar" />}

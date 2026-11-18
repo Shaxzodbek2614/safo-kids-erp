@@ -259,6 +259,7 @@ export interface Expense {
   cashType: string;
   accountId: ID | null;
   comment: string | null;
+  createdBy?: ID | null;
 }
 
 export interface Creditor {
