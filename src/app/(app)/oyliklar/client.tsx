@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { addSalaryPayment, setSalaryRate, useDb } from "@/lib/data/store";
 import { canSetSalaryRates } from "@/lib/data/permissions";
-import { branchScope, rateFor, salaryRows, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
+import { branchScope, rateFor, salaryRows, seesAllBranches, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
 import { CASH_LABEL, type CashType, type Role, type SalaryRate } from "@/lib/data/types";
 import { MONTHS, cn, money } from "@/lib/format";
 import { Avatar, Badge, Button, Card, CardHeader, Field, Input, Modal, PageHeader, Select, Stat, Table, Tabs, Td, Textarea, Th } from "@/components/ui";
@@ -115,7 +115,7 @@ export default function SalaryPage() {
                       {money(r.balance)}
                     </Td>
                     <Td className="text-right">
-                      <Button size="sm" variant="secondary" disabled={r.balance <= 0} onClick={() => setPaying(r)}>
+                      <Button size="sm" variant="secondary" disabled={r.balance <= 0 && !seesAllBranches(session)} onClick={() => setPaying(r)}>
                         Berish
                       </Button>
                     </Td>
@@ -222,13 +222,21 @@ function Rates() {
 }
 
 function PaySalary({ row, onClose }: { row: Row; onClose: () => void }) {
-  const { db } = useDb();
-  const [amount, setAmount] = useState(String(row.balance));
+  const { db, session } = useDb();
+  // Bonus: extra pay outside KPI, given by Admin or Bosh menejer only.
+  const canBonus = seesAllBranches(session);
+  const [bonus, setBonus] = useState("");
+  const [bonusReason, setBonusReason] = useState("");
+  const [amount, setAmount] = useState(String(Math.max(row.balance, 0)));
+  const [amountTouched, setAmountTouched] = useState(false);
   const [cashType, setCashType] = useState<CashType>("Cash");
   const [accountId, setAccountId] = useState("");
   const [comment, setComment] = useState("");
   const accounts = db.accounts.filter((a) => a.cashType === cashType);
   const account = accounts.find((a) => a.id === accountId) ?? accounts[0];
+  const extra = Number(bonus) || 0;
+  // Until the amount is typed by hand, it follows the balance plus the bonus.
+  const pay = amountTouched ? amount : String(Math.max(row.balance + extra, 0));
   return (
     <Modal
       open
@@ -240,13 +248,23 @@ function PaySalary({ row, onClose }: { row: Row; onClose: () => void }) {
             Bekor qilish
           </Button>
           <Button
-            disabled={!Number(amount) || !account}
+            disabled={(!Number(pay) && !extra) || !account}
             onClick={() => {
-              addSalaryPayment({ branchId: row.branchId, userId: row.userId, year: row.year, month: row.month, amount: Number(amount), accountId: account.id, comment: comment || null });
+              addSalaryPayment({
+                branchId: row.branchId,
+                userId: row.userId,
+                year: row.year,
+                month: row.month,
+                amount: Number(pay) || 0,
+                accountId: account.id,
+                comment: comment || null,
+                bonus: extra || undefined,
+                bonusReason: bonusReason.trim() || null,
+              });
               onClose();
             }}
           >
-            Berildi
+            {Number(pay) ? "Berildi" : "Bonusni yozish"}
           </Button>
         </>
       }
@@ -256,8 +274,31 @@ function PaySalary({ row, onClose }: { row: Row; onClose: () => void }) {
         <b className="num text-danger">{money(row.balance)}</b>
       </p>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Summa (soʻm)" className="sm:col-span-2">
-          {(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}
+        {canBonus && (
+          <div className="grid grid-cols-1 gap-4 rounded-xl border border-border p-4 sm:col-span-2 sm:grid-cols-2">
+            <Field label="Bonus (soʻm)" hint="KPI dan tashqari qoʻshimcha toʻlov, shu oy oyligiga qoʻshiladi">
+              {(id) => <Input id={id} inputMode="numeric" value={bonus} onChange={(e) => setBonus(e.target.value.replace(/\D/g, ""))} placeholder="0" />}
+            </Field>
+            <Field label="Bonus sababi">{(id) => <Input id={id} value={bonusReason} onChange={(e) => setBonusReason(e.target.value)} placeholder="Masalan, bayram tadbiri uchun" />}</Field>
+            {extra > 0 && (
+              <p className="text-sm sm:col-span-2">
+                Qoldiq <b className="num">{money(row.balance)}</b> + bonus <b className="num">{money(extra)}</b> = <b className="num">{money(row.balance + extra)}</b>
+              </p>
+            )}
+          </div>
+        )}
+        <Field label="Beriladigan summa (soʻm)" className="sm:col-span-2" hint={canBonus ? "Bonusni hozir bermasangiz, 0 qoldiring — u oylik balansiga yoziladi" : undefined}>
+          {(id) => (
+            <Input
+              id={id}
+              inputMode="numeric"
+              value={pay}
+              onChange={(e) => {
+                setAmountTouched(true);
+                setAmount(e.target.value.replace(/\D/g, ""));
+              }}
+            />
+          )}
         </Field>
         <Field label="Pul shakli">
           {(id) => (

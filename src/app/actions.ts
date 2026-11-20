@@ -216,7 +216,7 @@ type ExpenseInput = { categoryId: string; name: string; quantity: number; unitPr
 
 /** Checks an expense form; cash always leaves the head account, never a branch cash desk. */
 async function expenseRow(u: SessionUser, e: ExpenseInput) {
-  if (!isCashDesk(u.role)) deny();
+  if (!isCashDesk(u.role) || u.role === "Administrator+Hisobchi") deny();
   const [cat] = await db.select().from(s.expenseCategories).where(eq(s.expenseCategories.id, e.categoryId));
   if (!cat) deny("Kategoriya topilmadi");
   if (u.role !== "Admin" && !cat.allowedRoles.includes(u.role)) deny("Bu kategoriyaga xarajat kirita olmaysiz");
@@ -235,7 +235,7 @@ async function expenseRow(u: SessionUser, e: ExpenseInput) {
 
 /** Admin and Bosh menejer change any expense; others only their own. */
 async function ownExpense(u: SessionUser, id: string) {
-  if (!isCashDesk(u.role)) deny();
+  if (!isCashDesk(u.role) || u.role === "Administrator+Hisobchi") deny();
   const [x] = await db.select().from(s.expenses).where(eq(s.expenses.id, id));
   if (!x) deny("Xarajat topilmadi");
   if (!seesAll(u) && x.createdBy !== u.id) deny("Faqat oʻzingiz kiritgan xarajatni oʻzgartira olasiz");
@@ -313,15 +313,40 @@ export async function deleteCashFlow(id: string) {
 }
 
 // ── Salaries ─────────────────────────────────────────────────────────────
-export async function addSalaryPayment(p: { branchId: string; userId: string; year: number; month: number; amount: number; accountId: string; comment: string | null }) {
+/**
+ * Pays a salary. A bonus (extra pay outside KPI, set by Admin or Bosh menejer) is added to
+ * the month's salary first, so "Jami" and the balance include it; the payment may then be 0.
+ */
+export async function addSalaryPayment(p: { branchId: string; userId: string; year: number; month: number; amount: number; accountId: string; comment: string | null; bonus?: number; bonusReason?: string | null }) {
   return act(async (u) => {
-    if (!isCashDesk(u.role)) deny();
+    if (!isCashDesk(u.role) || u.role === "Administrator+Hisobchi") deny();
     await inScope(u, p.branchId);
+    const bonus = p.bonus ? money(p.bonus) : 0;
+    if (bonus && !seesAll(u)) deny("Bonusni faqat Admin yoki Bosh menejer beradi");
+    const amount = Number(p.amount) ? money(p.amount) : 0;
+    if (!bonus && !amount) deny("Summa notoʻgʻri");
     const [acc] = await db.select().from(s.accounts).where(eq(s.accounts.id, p.accountId));
     if (!acc) deny("Hisob topilmadi");
-    const row = { id: newId(), branchId: p.branchId, userId: p.userId, year: p.year, month: p.month, date: todayIso(), amount: money(p.amount), cashType: acc!.cashType, accountId: acc!.id, comment: clean(p.comment), createdBy: u.id };
-    await db.insert(s.salaryPayments).values(row);
-    await log("salary_payments", row.id, "insert", null, row, u);
+    const [staff] = await db.select({ id: s.users.id }).from(s.users).where(eq(s.users.id, p.userId));
+    if (!staff) deny("Xodim topilmadi");
+    const year = whole(p.year, 2020, 2100, "Yil");
+    const month = whole(p.month, 1, 12, "Oy");
+    await db.transaction(async (tx) => {
+      if (bonus) {
+        const note = `Bonus ${bonus.toLocaleString("ru-RU")}${clean(p.bonusReason) ? `: ${clean(p.bonusReason)}` : ""}`;
+        const [a] = await tx
+          .select()
+          .from(s.salaryAssignments)
+          .where(and(eq(s.salaryAssignments.userId, p.userId), eq(s.salaryAssignments.branchId, p.branchId), eq(s.salaryAssignments.year, year), eq(s.salaryAssignments.month, month)));
+        if (a) await tx.update(s.salaryAssignments).set({ bonus: a.bonus + bonus, comment: a.comment ? `${a.comment}; ${note}` : note, updatedBy: u.id }).where(eq(s.salaryAssignments.id, a.id));
+        else await tx.insert(s.salaryAssignments).values({ id: newId(), branchId: p.branchId, userId: p.userId, year, month, fixed: null, bonus, comment: note, createdBy: u.id });
+      }
+      if (amount) {
+        const row = { id: newId(), branchId: p.branchId, userId: p.userId, year, month, date: todayIso(), amount, cashType: acc!.cashType, accountId: acc!.id, comment: clean(p.comment), createdBy: u.id };
+        await tx.insert(s.salaryPayments).values(row);
+      }
+    });
+    await log("salary_payments", p.userId, "insert", null, { ...p, bonus, amount }, u);
   });
 }
 
