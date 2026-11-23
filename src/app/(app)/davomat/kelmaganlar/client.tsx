@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowLeft } from "lucide-react";
-import { useDb } from "@/lib/data/store";
+import { ArrowLeft, Pencil, Plus } from "lucide-react";
+import { setAttendanceComment, useDb } from "@/lib/data/store";
 import { canSee, NAV } from "@/components/shell/nav";
 import { branchScope, lookups, studentName } from "@/lib/data/calc";
 import { cn, date } from "@/lib/format";
-import { Card, Empty, PageHeader, SearchInput, Table, Td, Th } from "@/components/ui";
+import { Button, Card, Empty, PageHeader, SearchInput, Table, Td, Textarea, Th } from "@/components/ui";
+import type { Attendance } from "@/lib/data/types";
 
 export default function AbsentPage() {
   const { db, session } = useDb();
@@ -25,7 +26,7 @@ export default function AbsentPage() {
   const days = [...absent.reduce((m, a) => m.set(a.date, (m.get(a.date) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[0].localeCompare(a[0]));
   const rows = absent
     .filter((a) => !day || a.date === day)
-    .sort((a, b) => b.date.localeCompare(a.date) || (L.branch.get(L.group.get(a.groupId)?.branchId)?.name ?? "").localeCompare(L.branch.get(L.group.get(b.groupId)?.branchId)?.name ?? "") || (L.group.get(a.groupId)?.name ?? "").localeCompare(L.group.get(b.groupId)?.name ?? ""));
+    .sort((a, b) => b.date.localeCompare(a.date) || (L.branch.get(L.group.get(a.groupId)?.branchId)?.name ?? "").localeCompare(L.branch.get(L.group.get(b.groupId)?.branchId)?.name ?? "") || (L.group.get(a.groupId)?.name ?? "").localeCompare(L.group.get(b.groupId)?.name ?? "") || a.id.localeCompare(b.id));
 
   const dayButton = (value: string | null, label: string, n: number) => (
     <button
@@ -89,7 +90,9 @@ export default function AbsentPage() {
                         )}
                       </Td>
                       <Td className="num whitespace-nowrap">{date(a.date)}</Td>
-                      <Td className="w-48 max-w-48 whitespace-normal">{a.comment ? <span className="font-medium">{a.comment}</span> : <span className="text-muted">—</span>}</Td>
+                      <Td className="w-56 max-w-56 whitespace-normal">
+                        <NoteCell a={a} />
+                      </Td>
                       <Td>
                         <span className="block">
                           {g?.name ?? "—"} <span className="text-muted">· {L.branch.get(g?.branchId)?.name}</span>
@@ -107,5 +110,71 @@ export default function AbsentPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+/** The note on one absence, written right in the table (Enter saves, Esc cancels). */
+function NoteCell({ a }: { a: Attendance }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(a.comment ?? "");
+  const save = () => {
+    const v = text.trim();
+    if (v !== (a.comment ?? "")) setAttendanceComment(a.groupId, a.contractId, a.date, v || null);
+    setEditing(false);
+  };
+  if (!editing)
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setText(a.comment ?? "");
+          setEditing(true);
+        }}
+        className="group inline-flex max-w-full items-start gap-1.5 rounded-md text-left hover:text-primary"
+        aria-label={a.comment ? `Izohni tahrirlash: ${a.comment}` : "Izoh yozish"}
+      >
+        {a.comment ? (
+          <>
+            <span className="font-medium">{a.comment}</span>
+            <Pencil size={13} className="mt-1 shrink-0 text-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true" />
+          </>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-sm text-muted">
+            <Plus size={14} aria-hidden="true" /> Izoh
+          </span>
+        )}
+      </button>
+    );
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={`note-${a.id}`} className="sr-only">
+        Izoh
+      </label>
+      <Textarea
+        id={`note-${a.id}`}
+        autoFocus
+        rows={2}
+        maxLength={500}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            save();
+          }
+          if (e.key === "Escape") setEditing(false);
+        }}
+        placeholder="Masalan: kasal, ertaga keladi"
+        className="min-h-14 text-sm"
+      />
+      <div className="flex gap-1.5">
+        <Button size="sm" onClick={save}>
+          Saqlash
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+          Bekor
+        </Button>
+      </div>
+    </div>
   );
 }

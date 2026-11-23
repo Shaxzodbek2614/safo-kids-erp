@@ -22,7 +22,8 @@ import { Badge, Card, CardHeader, LinkButton, PageHeader, Progress, Stat, Table,
 
 export default function DashboardPage() {
   const { db, session } = useDb();
-  if (session.role === "Ustoz") return <TeacherHome />;
+  // Teaching staff get their groups only: no money, leads, discounts or parents' phones.
+  if (["Ustoz", "Yordamchi", "Ustoz+Yordamchi", "Metodist"].includes(session.role)) return <TeacherHome />;
 
   const scope = branchScope(db, session);
   const L = lookups(db);

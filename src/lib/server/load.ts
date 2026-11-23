@@ -140,7 +140,9 @@ export interface LoadOptions {
 
 /** Everything a page may see, already limited by role and branch on the server. */
 export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptions = {}): Promise<DB> {
-  const has = (p: Part) => parts.includes(p);
+  // Teachers, assistants and Metodist never get money, leads or parents' contacts, whatever a page asks for.
+  const officeOnly: Part[] = ["contacts", "leads", "leadComments", "recentLeads", "finance", "monthDebts", "debtComments", "charges", "payments", "paymentTotals", "pendingApprovals", "accountMoves", "transfers", "pendingTransfers", "expenses", "cashFlows", "salaries", "balances"];
+  const has = (p: Part) => parts.includes(p) && (isOffice(user) || !officeOnly.includes(p));
   const today = todayIso();
   const now = { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
   const scope = await allowedBranches(user);
@@ -165,7 +167,7 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
     groups,
     accounts: accounts.map((a) => ({ ...a, responsibles: a.responsibles })),
     accountBalances: {},
-    discountTypes,
+    discountTypes: isOffice(user) ? discountTypes : [],
     leadSources,
     salaryRates: [],
     students: [],
