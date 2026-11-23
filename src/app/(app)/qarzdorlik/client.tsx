@@ -113,9 +113,9 @@ export default function DebtsPage() {
               <tr>
                 <Th>Tarbiyalanuvchi</Th>
                 <Th>Guruh</Th>
-                <Th>Ota-ona</Th>
                 <Th right>Oylik narx</Th>
                 <Th right>{tab === "month" ? "Shu oy qarzi" : tab === "months" ? "Shu oy uchun qarz" : "Jami qarz"}</Th>
+                <Th>Ota-ona</Th>
                 <Th />
               </tr>
             </thead>
@@ -143,10 +143,6 @@ export default function DebtsPage() {
                     })()}
                   </Td>
                   <Td className="max-w-44 truncate">{groupLabel(L, c.groupId)}</Td>
-                  <Td className="max-w-48">
-                    <p className="truncate">{c.fatherName}</p>
-                    <p className="text-xs text-muted">{phone(c.fatherPhone)}</p>
-                  </Td>
                   <Td right>{money(fin.get(c.id)?.monthlyPrice ?? 0)}</Td>
                   <Td right className="font-bold text-danger">
                     {money(value(c.id))}
@@ -155,6 +151,10 @@ export default function DebtsPage() {
                         1 oydan koʻp
                       </Badge>
                     )}
+                  </Td>
+                  <Td className="max-w-48">
+                    <p className="truncate">{c.fatherName}</p>
+                    <p className="text-xs text-muted">{phone(c.fatherPhone)}</p>
                   </Td>
                   <Td>
                     <div className="flex justify-end gap-2">
