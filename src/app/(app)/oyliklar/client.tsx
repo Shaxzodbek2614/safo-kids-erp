@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { addSalaryPayment, setSalaryRate, useDb } from "@/lib/data/store";
+import { Pencil } from "lucide-react";
+import { addSalaryPayment, deleteSalaryPayment, setSalaryBonus, setSalaryRate, updateSalaryPayment, useDb } from "@/lib/data/store";
 import { canSetSalaryRates } from "@/lib/data/permissions";
-import { branchScope, rateFor, salaryRows, seesAllBranches, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
-import { CASH_LABEL, type CashType, type Role, type SalaryRate } from "@/lib/data/types";
-import { MONTHS, cn, money } from "@/lib/format";
-import { Avatar, Badge, Button, Card, CardHeader, Field, Input, Modal, PageHeader, Select, Stat, Table, Tabs, Td, Textarea, Th } from "@/components/ui";
+import { branchScope, lookups, rateFor, salaryRows, seesAllBranches, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
+import { CASH_LABEL, type CashType, type Role, type SalaryAssignment, type SalaryPayment, type SalaryRate } from "@/lib/data/types";
+import { MONTHS, cn, date, money } from "@/lib/format";
+import { Avatar, Badge, Button, Card, CardHeader, Empty, Field, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Tabs, Td, Textarea, Th } from "@/components/ui";
 
 type Row = ReturnType<typeof salaryRows>[number];
 
@@ -15,7 +16,7 @@ const PAYROLL_ROLES: Role[] = ["Ustoz", "Yordamchi", "Bosh menejer", "Administra
 export default function SalaryPage() {
   const { db, session } = useDb();
   const scope = branchScope(db, session);
-  const [tab, setTab] = useState<"list" | "rates">("list");
+  const [tab, setTab] = useState<"list" | "history" | "rates">("list");
   const [month, setMonth] = useState(THIS_MONTH);
   const [paying, setPaying] = useState<Row | null>(null);
   const rows = salaryRows(db, THIS_YEAR, month, scope).sort((a, b) => b.balance - a.balance);
@@ -25,20 +26,21 @@ export default function SalaryPage() {
   return (
     <>
       <PageHeader title="Oyliklar" subtitle="Hisoblangan va berilgan oyliklar, xodimlar balansi" />
-      {showRates && (
-        <Tabs
-          className="mb-4 w-fit"
-          value={tab}
-          onChange={setTab}
-          items={[
-            { value: "list", label: "Oyliklar" },
-            { value: "rates", label: "KPI va oylik belgilash" },
-          ]}
-        />
-      )}
+      <Tabs
+        className="mb-4 w-fit max-w-full"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: "list", label: "Oyliklar" },
+          { value: "history", label: "Oylik tarixi" },
+          ...(showRates ? [{ value: "rates" as const, label: "KPI va oylik belgilash" }] : []),
+        ]}
+      />
 
       {tab === "rates" && showRates ? (
         <Rates />
+      ) : tab === "history" ? (
+        <History />
       ) : (
         <>
           <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -218,6 +220,230 @@ function Rates() {
         </Table>
       </Card>
     </div>
+  );
+}
+
+type HistoryLine = { kind: "pay"; p: SalaryPayment } | { kind: "bonus"; a: SalaryAssignment };
+
+/** Every salary payment and bonus, newest first, to fix one entered by mistake. */
+function History() {
+  const { db, session } = useDb();
+  const L = lookups(db);
+  const scope = branchScope(db, session);
+  const top = seesAllBranches(session);
+  const [month, setMonth] = useState(THIS_MONTH);
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState<HistoryLine | null>(null);
+  const name = (id: string) => L.user.get(id)?.fullName ?? "—";
+  const match = (userId: string) => !q || name(userId).toLowerCase().includes(q.toLowerCase());
+  const lines: HistoryLine[] = [
+    ...db.salaryPayments.filter((p) => scope.includes(p.branchId) && p.year === THIS_YEAR && p.month === month && match(p.userId)).map((p) => ({ kind: "pay" as const, p })),
+    // Bonuses given here (imported AppSheet months keep theirs as they were).
+    ...db.salaryAssignments.filter((a) => a.bonus > 0 && a.createdBy && scope.includes(a.branchId) && a.year === THIS_YEAR && a.month === month && match(a.userId)).map((a) => ({ kind: "bonus" as const, a })),
+  ].sort((x, y) => (y.kind === "pay" ? y.p.date : "9999").localeCompare(x.kind === "pay" ? x.p.date : "9999"));
+  const canFix = (l: HistoryLine) => (l.kind === "bonus" ? top : top || l.p.createdBy === session.userId);
+  const total = lines.reduce((s, l) => s + (l.kind === "pay" ? l.p.amount : 0), 0);
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-3 border-b border-border p-4">
+        <label htmlFor="hm" className="sr-only">
+          Qaysi oy uchun
+        </label>
+        <Select id="hm" value={month} onChange={(e) => setMonth(Number(e.target.value))} className="w-44">
+          {MONTHS.slice(0, THIS_MONTH).map((m, i) => (
+            <option key={m} value={i + 1}>
+              {m} {THIS_YEAR}
+            </option>
+          ))}
+        </Select>
+        <SearchInput value={q} onChange={setQ} placeholder="Xodim ismi" />
+        <p className="ml-auto text-sm">
+          Berilgan: <b className="num">{money(total)}</b> soʻm
+        </p>
+      </div>
+      {lines.length === 0 ? (
+        <Empty title="Bu oy uchun oylik berilmagan" />
+      ) : (
+        <Table>
+          <thead>
+            <tr>
+              <Th>Sana</Th>
+              <Th>Xodim</Th>
+              <Th>Turi</Th>
+              <Th right>Summa</Th>
+              <Th>Hisob</Th>
+              <Th>Izoh</Th>
+              <Th>Kiritdi</Th>
+              <Th />
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l) => {
+              const userId = l.kind === "pay" ? l.p.userId : l.a.userId;
+              return (
+                <tr key={l.kind === "pay" ? l.p.id : l.a.id} className="hover:bg-surface-2">
+                  <Td className="text-muted">{l.kind === "pay" ? date(l.p.date) : "—"}</Td>
+                  <Td>
+                    <p className="font-semibold">{name(userId)}</p>
+                    <p className="text-xs text-muted">{L.user.get(userId)?.role}</p>
+                  </Td>
+                  <Td>{l.kind === "pay" ? <Badge tone="neutral">Oylik</Badge> : <Badge tone="success">Bonus</Badge>}</Td>
+                  <Td right className="font-semibold">
+                    {money(l.kind === "pay" ? l.p.amount : l.a.bonus)}
+                  </Td>
+                  <Td className="text-muted">{l.kind === "pay" ? L.account.get(l.p.accountId ?? "")?.name ?? "—" : "Oylikka qoʻshilgan"}</Td>
+                  <Td className="max-w-56 text-muted">
+                    <span className="line-clamp-2">{(l.kind === "pay" ? l.p.comment : l.a.comment) || "—"}</span>
+                  </Td>
+                  <Td className="text-muted">{name((l.kind === "pay" ? l.p.createdBy : l.a.createdBy) ?? "")}</Td>
+                  <Td className="text-right">
+                    {canFix(l) && (
+                      <button
+                        type="button"
+                        onClick={() => setOpen(l)}
+                        aria-label={`${name(userId)} — tahrirlash`}
+                        title="Tahrirlash"
+                        className="inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-primary-soft hover:text-primary"
+                      >
+                        <Pencil size={15} aria-hidden="true" />
+                      </button>
+                    )}
+                  </Td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </Table>
+      )}
+      {open?.kind === "pay" && <EditSalaryPayment key={open.p.id} p={open.p} onClose={() => setOpen(null)} />}
+      {open?.kind === "bonus" && <EditBonus key={open.a.id} a={open.a} onClose={() => setOpen(null)} />}
+    </Card>
+  );
+}
+
+function DeleteButton({ onDelete }: { onDelete: () => void }) {
+  const [sure, setSure] = useState(false);
+  return sure ? (
+    <Button variant="danger" className="mr-auto" onClick={onDelete}>
+      Ha, oʻchirilsin
+    </Button>
+  ) : (
+    <Button variant="secondary" className="mr-auto text-danger" onClick={() => setSure(true)}>
+      Oʻchirish
+    </Button>
+  );
+}
+
+function EditSalaryPayment({ p, onClose }: { p: SalaryPayment; onClose: () => void }) {
+  const { db } = useDb();
+  const L = lookups(db);
+  const [amount, setAmount] = useState(String(p.amount));
+  const [accountId, setAccountId] = useState(p.accountId ?? db.accounts[0]?.id ?? "");
+  const [month, setMonth] = useState(p.month);
+  const [comment, setComment] = useState(p.comment ?? "");
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Oylikni tahrirlash — ${L.user.get(p.userId)?.fullName ?? ""}`}
+      footer={
+        <>
+          <DeleteButton
+            onDelete={() => {
+              deleteSalaryPayment(p.id);
+              onClose();
+            }}
+          />
+          <Button variant="secondary" onClick={onClose}>
+            Bekor qilish
+          </Button>
+          <Button
+            disabled={!Number(amount) || !accountId}
+            onClick={() => {
+              updateSalaryPayment(p.id, { amount: Number(amount), accountId, year: p.year, month, comment: comment.trim() || null });
+              onClose();
+            }}
+          >
+            Saqlash
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-4 rounded-lg bg-surface-2 px-3 py-2 text-sm">Berilgan sana: {date(p.date)}</p>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="Summa (soʻm)">{(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}</Field>
+        <Field label="Qaysi oy uchun">
+          {(id) => (
+            <Select id={id} value={month} onChange={(e) => setMonth(Number(e.target.value))}>
+              {MONTHS.map((m, i) => (
+                <option key={m} value={i + 1}>
+                  {m} {p.year}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Hisob" className="sm:col-span-2">
+          {(id) => (
+            <Select id={id} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+              {db.accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} ({CASH_LABEL[a.cashType as CashType] ?? a.cashType})
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Izoh" className="sm:col-span-2">
+          {(id) => <Textarea id={id} value={comment} onChange={(e) => setComment(e.target.value)} />}
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+function EditBonus({ a, onClose }: { a: SalaryAssignment; onClose: () => void }) {
+  const { db } = useDb();
+  const L = lookups(db);
+  const [bonus, setBonus] = useState(String(a.bonus));
+  const [comment, setComment] = useState(a.comment ?? "");
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Bonusni tahrirlash — ${L.user.get(a.userId)?.fullName ?? ""}`}
+      footer={
+        <>
+          <DeleteButton
+            onDelete={() => {
+              setSalaryBonus(a.id, 0, comment.trim() || null);
+              onClose();
+            }}
+          />
+          <Button variant="secondary" onClick={onClose}>
+            Bekor qilish
+          </Button>
+          <Button
+            disabled={!Number(bonus)}
+            onClick={() => {
+              setSalaryBonus(a.id, Number(bonus), comment.trim() || null);
+              onClose();
+            }}
+          >
+            Saqlash
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-4 rounded-lg bg-surface-2 px-3 py-2 text-sm">
+        {MONTHS[a.month - 1]} {a.year} oyligiga qoʻshilgan bonus. Oʻzgartirilsa, xodimning oylik balansi ham oʻzgaradi.
+      </p>
+      <div className="grid grid-cols-1 gap-4">
+        <Field label="Bonus (soʻm)">{(id) => <Input id={id} inputMode="numeric" value={bonus} onChange={(e) => setBonus(e.target.value.replace(/\D/g, ""))} />}</Field>
+        <Field label="Izoh">{(id) => <Textarea id={id} value={comment} onChange={(e) => setComment(e.target.value)} />}</Field>
+      </div>
+    </Modal>
   );
 }
 

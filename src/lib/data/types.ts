@@ -290,6 +290,8 @@ export interface SalaryAssignment {
   bonus: number;
   fine: number;
   revenueKpi: number;
+  comment?: string | null;
+  createdBy?: ID | null;
 }
 
 /** Set per role by Bosh menejer. KPI = sum per attended day, Belgilangan = sum per month. */
@@ -321,6 +323,8 @@ export interface SalaryPayment {
   cashType: string | null;
   accountId: ID | null;
   comment: string | null;
+  createdAt?: string;
+  createdBy?: ID | null;
 }
 
 export interface Attendance {

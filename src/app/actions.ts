@@ -350,6 +350,50 @@ export async function addSalaryPayment(p: { branchId: string; userId: string; ye
   });
 }
 
+/** Admin and Bosh menejer fix any salary payment; others only the ones they entered. */
+async function ownSalaryPayment(u: SessionUser, id: string) {
+  if (!isCashDesk(u.role) || u.role === "Administrator+Hisobchi") deny();
+  const [p] = await db.select().from(s.salaryPayments).where(eq(s.salaryPayments.id, id));
+  if (!p) deny("Toʻlov topilmadi");
+  await inScope(u, p.branchId);
+  if (!seesAll(u) && p.createdBy !== u.id) deny("Faqat oʻzingiz kiritgan toʻlovni oʻzgartira olasiz");
+  return p;
+}
+
+export async function updateSalaryPayment(id: string, p: { amount: number; accountId: string; year: number; month: number; comment: string | null }) {
+  return act(async (u) => {
+    const old = await ownSalaryPayment(u, id);
+    const [acc] = await db.select().from(s.accounts).where(eq(s.accounts.id, p.accountId));
+    if (!acc) deny("Hisob topilmadi");
+    const row = { amount: money(p.amount), accountId: acc!.id, cashType: acc!.cashType, year: whole(p.year, 2020, 2100, "Yil"), month: whole(p.month, 1, 12, "Oy"), comment: clean(p.comment) };
+    await db.update(s.salaryPayments).set({ ...row, updatedBy: u.id }).where(eq(s.salaryPayments.id, id));
+    await log("salary_payments", id, "update", old, row, u);
+  });
+}
+
+export async function deleteSalaryPayment(id: string) {
+  return act(async (u) => {
+    const old = await ownSalaryPayment(u, id);
+    await db.delete(s.salaryPayments).where(eq(s.salaryPayments.id, id));
+    await log("salary_payments", id, "delete", old, null, u);
+  });
+}
+
+/** Corrects a month's bonus (0 removes it). Only Admin and Bosh menejer give bonuses. */
+export async function setSalaryBonus(assignmentId: string, bonus: number, comment: string | null) {
+  return act(async (u) => {
+    if (!seesAll(u)) deny("Bonusni faqat Admin yoki Bosh menejer oʻzgartiradi");
+    const [a] = await db.select().from(s.salaryAssignments).where(eq(s.salaryAssignments.id, assignmentId));
+    if (!a) deny("Yozuv topilmadi");
+    const value = Number(bonus) ? money(bonus) : 0;
+    // A row made only to hold a bonus goes away with it.
+    const empty = a.fixed === null && !a.teacherKpi && !a.fine && !a.revenueKpi;
+    if (!value && empty) await db.delete(s.salaryAssignments).where(eq(s.salaryAssignments.id, a.id));
+    else await db.update(s.salaryAssignments).set({ bonus: value, comment: clean(comment), updatedBy: u.id }).where(eq(s.salaryAssignments.id, a.id));
+    await log("salary_assignments", a.id, value ? "update" : "delete-bonus", { bonus: a.bonus, comment: a.comment }, { bonus: value, comment }, u);
+  });
+}
+
 export async function setSalaryRate(role: string, kind: string, amount: number) {
   return act(async (u) => {
     if (!canSetSalaryRates(u.role)) deny();
