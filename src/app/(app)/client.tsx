@@ -18,12 +18,13 @@ import {
   visibleGroups,
 } from "@/lib/data/calc";
 import { MONTHS, cn, date, money, moneyShort, percent } from "@/lib/format";
+import { OFFICE_ROLES } from "@/lib/data/types";
 import { Badge, Card, CardHeader, LinkButton, PageHeader, Progress, Stat, Table, Td, Th } from "@/components/ui";
 
 export default function DashboardPage() {
   const { db, session } = useDb();
   // Teaching staff get their groups only: no money, leads, discounts or parents' phones.
-  if (["Ustoz", "Yordamchi", "Ustoz+Yordamchi", "Metodist"].includes(session.role)) return <TeacherHome />;
+  if (!OFFICE_ROLES.includes(session.role)) return <TeacherHome />;
 
   const scope = branchScope(db, session);
   const L = lookups(db);

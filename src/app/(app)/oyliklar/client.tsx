@@ -11,7 +11,7 @@ import { Avatar, Badge, Button, Card, CardHeader, Empty, Field, Input, Modal, Pa
 
 type Row = ReturnType<typeof salaryRows>[number];
 
-const PAYROLL_ROLES: Role[] = ["Ustoz", "Yordamchi", "Bosh menejer", "Administrator+Hisobchi", "Metodist", "Boshqa"];
+const PAYROLL_ROLES: Role[] = ["Ustoz", "Yordamchi", "Ustoz+Yordamchi", "Bosh menejer", "Administrator+Hisobchi", "Administrator", "Metodist", "Ingliz tili", "Mental", "Taʼminotchi", "SMM menejer", "Mobilograf", "Boshqa"];
 
 export default function SalaryPage() {
   const { db, session } = useDb();

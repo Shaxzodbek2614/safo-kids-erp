@@ -58,7 +58,7 @@ async function startSession(userId: string) {
 }
 
 /** Roles that may enter from the Telegram bot without a password. Office and finance roles always type one. */
-const TELEGRAM_ROLES: Role[] = ["Ustoz", "Yordamchi", "Ustoz+Yordamchi", "Metodist"];
+const TELEGRAM_ROLES: Role[] = ["Ustoz", "Yordamchi", "Ustoz+Yordamchi", "Metodist", "Ingliz tili", "Mental"];
 
 /** Signs in the staff member whose Telegram account opened the bot's Mini App. */
 export async function loginWithTelegram(initData: string): Promise<string | null> {

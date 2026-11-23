@@ -15,9 +15,21 @@ export type Role =
   | "Yordamchi"
   | "Ustoz+Yordamchi"
   | "Metodist"
+  | "Ingliz tili"
+  | "Mental"
+  | "Taʼminotchi"
+  | "SMM menejer"
+  | "Mobilograf"
   | "Boshqa";
 
-export const ROLES: Role[] = ["Admin", "Bosh menejer", "Filial menejeri", "Administrator+Hisobchi", "Hisobchi", "Administrator", "Aloqa operatori", "Metodist", "Ustoz", "Yordamchi", "Ustoz+Yordamchi", "Boshqa"];
+/**
+ * Roles that can be given (client's list of 2026-11-23). "Filial menejeri", "Hisobchi" and
+ * "Aloqa operatori" stay in the type only for old records; nobody holds them.
+ */
+export const ROLES: Role[] = ["Admin", "Bosh menejer", "Administrator+Hisobchi", "Administrator", "Metodist", "Ustoz", "Yordamchi", "Ustoz+Yordamchi", "Ingliz tili", "Mental", "Taʼminotchi", "SMM menejer", "Mobilograf", "Boshqa"];
+
+/** Office roles see money, leads and parents' contacts; everyone else only groups, attendance and grades. */
+export const OFFICE_ROLES: Role[] = ["Admin", "Bosh menejer", "Filial menejeri", "Administrator+Hisobchi", "Administrator", "Hisobchi", "Aloqa operatori"];
 export const STATUSES = ["Faol", "Nofaol"] as const;
 
 export interface Branch {

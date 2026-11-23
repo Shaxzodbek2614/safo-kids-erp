@@ -3,7 +3,7 @@ import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { canSeeExternalFlow, canSeeInternalFlow } from "@/lib/data/permissions";
 import { financeIndex } from "@/lib/data/calc";
-import type { Contract, DB, LeadStatus } from "@/lib/data/types";
+import { OFFICE_ROLES, type Contract, type DB, type LeadStatus, type Role } from "@/lib/data/types";
 import { todayIso } from "@/lib/today";
 import type { SessionUser } from "./session";
 
@@ -43,7 +43,7 @@ export type Part =
 
 export const seesAll = (u: SessionUser) => u.role === "Admin" || u.role === "Bosh menejer";
 const isStaff = (u: SessionUser) => ["Ustoz", "Yordamchi", "Ustoz+Yordamchi"].includes(u.role);
-const isOffice = (u: SessionUser) => !isStaff(u) && u.role !== "Metodist";
+const isOffice = (u: SessionUser) => OFFICE_ROLES.includes(u.role as Role);
 
 export async function allowedBranches(u: SessionUser) {
   if (!seesAll(u)) return u.branchIds;

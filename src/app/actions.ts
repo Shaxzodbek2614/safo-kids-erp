@@ -717,6 +717,11 @@ export async function saveUser(p: { id: string | null; fullName: string; role: s
   return act(async (u) => {
     if (!seesAll(u)) deny();
     if (p.role === "Admin" && u.role !== "Admin") deny("Admin rolini faqat Admin beradi");
+    if (!ROLES.includes(p.role as Role)) {
+      // A role no longer offered is kept only on the person who already has it.
+      const [was] = p.id ? await db.select({ role: s.users.role }).from(s.users).where(eq(s.users.id, p.id)) : [];
+      if (was?.role !== p.role) deny("Lavozim notoʻgʻri");
+    }
     const fullName = clean(p.fullName) ?? deny("Ism kerak");
     const phone = p.phone.replace(/\D/g, "").slice(-9);
     if (phone && phone.length !== 9) deny("Telefon 9 ta raqam boʻlishi kerak");
@@ -857,8 +862,9 @@ export async function saveDiscountType(p: { id: string | null; name: string; max
 export async function saveExpenseCategory(p: { id: string | null; name: string; allowedRoles: string[] }) {
   return act(async (u) => {
     if (!seesAll(u)) deny();
-    const allowedRoles = [...new Set(p.allowedRoles)];
-    if (allowedRoles.some((r) => !ROLES.includes(r as Role))) deny("Rol notoʻgʻri");
+    let allowedRoles = [...new Set(p.allowedRoles)];
+    // Roles no longer offered drop out of the list when it is saved.
+    allowedRoles = allowedRoles.filter((r) => ROLES.includes(r as Role));
     const values = { name: clean(p.name) ?? deny("Nomi kerak"), allowedRoles };
     await settingsWrite("expense_categories", p.id, async (id) => {
       if (p.id) await db.update(s.expenseCategories).set(values).where(eq(s.expenseCategories.id, id));
