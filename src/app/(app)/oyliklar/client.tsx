@@ -143,7 +143,7 @@ function Rates() {
   const staffCount = (r: Role) => db.users.filter((u) => u.active && u.role === r).length;
 
   return (
-    <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[17rem_minmax(0,1fr)]">
       <Card className="self-start">
         <CardHeader title="Yangi narx" subtitle={`${MONTHS[THIS_MONTH - 1]} oyidan boshlab amal qiladi`} />
         <form
@@ -189,7 +189,7 @@ function Rates() {
         </form>
       </Card>
 
-      <Card className="xl:col-span-2">
+      <Card className="min-w-0">
         <CardHeader title="Amaldagi narxlar" />
         <Table>
           <thead>
@@ -199,7 +199,6 @@ function Rates() {
               <Th right>Narx</Th>
               <Th right>Xodimlar</Th>
               <Th>Amal qiladi</Th>
-              <Th />
             </tr>
           </thead>
           <tbody>
@@ -207,7 +206,22 @@ function Rates() {
               const rate = rateFor(db, r, THIS_YEAR, THIS_MONTH);
               return (
                 <tr key={r}>
-                  <Td className="font-semibold">{r}</Td>
+                  <Td className="font-semibold">
+                    <span className="inline-flex items-center gap-1">
+                      {r}
+                      {rate && (
+                        <button
+                          type="button"
+                          onClick={() => setEditing(rate)}
+                          aria-label={`${r} narxini tahrirlash`}
+                          title="Tahrirlash"
+                          className="-my-1 inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-primary-soft hover:text-primary"
+                        >
+                          <Pencil size={15} aria-hidden="true" />
+                        </button>
+                      )}
+                    </span>
+                  </Td>
                   <Td>{rate ? <Badge tone={rate.kind === "KPI" ? "primary" : "neutral"}>{rate.kind}</Badge> : "—"}</Td>
                   <Td right className="font-semibold">
                     {rate ? money(rate.amount) : "—"}
@@ -215,19 +229,6 @@ function Rates() {
                   </Td>
                   <Td right>{staffCount(r)}</Td>
                   <Td className="text-muted">{rate ? `${MONTHS[rate.fromMonth - 1]} ${rate.fromYear} dan` : "—"}</Td>
-                  <Td className="text-right">
-                    {rate && (
-                      <button
-                        type="button"
-                        onClick={() => setEditing(rate)}
-                        aria-label={`${r} narxini tahrirlash`}
-                        title="Tahrirlash"
-                        className="inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-primary-soft hover:text-primary"
-                      >
-                        <Pencil size={15} aria-hidden="true" />
-                      </button>
-                    )}
-                  </Td>
                 </tr>
               );
             })}
