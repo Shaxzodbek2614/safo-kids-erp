@@ -67,7 +67,7 @@ export function PersonForm({ student, contact, lead, onClose }: { student: Stude
                 fatherPhone: f.fphone,
                 motherName: f.mother,
                 motherPhone: f.mphone,
-                lead: lead ? { sourceId: f.source || null, ageGroup: Number(f.age) || 0, demoDate: f.demo || null, branchId: f.branch } : undefined,
+                lead: lead ? { sourceId: f.source || null, ageGroup: Number(f.age) || 0, demoDate: f.demo || null, branchId: f.branch !== lead.branchId ? f.branch : undefined } : undefined,
               });
               onClose();
             }}

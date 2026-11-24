@@ -503,7 +503,9 @@ export async function updatePerson(p: {
     const student = { firstName: firstName as string, lastName: p.lastName.trim(), gender: p.gender, birthDate };
     const lead = p.lead ? { sourceId: p.lead.sourceId || null, ageGroup: whole(p.lead.ageGroup, 0, 18, "Yosh"), demoDate: day(p.lead.demoDate) } : null;
     // Moving a lead to another branch: the child follows; a group from the old branch is dropped.
-    const move = p.lead?.branchId && p.lead.branchId !== st.branchId ? p.lead.branchId : null;
+    // Compared with the lead's own branch: a contract's correction may already have moved the child elsewhere.
+    const branchTo = p.lead?.branchId;
+    const move = branchTo && (await db.select({ branchId: s.leads.branchId }).from(s.leads).where(eq(s.leads.studentId, st.id))).some((l) => l.branchId !== branchTo) ? branchTo : null;
     if (move) {
       await inScope(u, move);
       const [b] = await db.select({ id: s.branches.id }).from(s.branches).where(eq(s.branches.id, move));
