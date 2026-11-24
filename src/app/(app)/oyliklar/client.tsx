@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Pencil } from "lucide-react";
-import { addSalaryPayment, deleteSalaryPayment, setSalaryBonus, setSalaryRate, updateSalaryPayment, useDb } from "@/lib/data/store";
+import { addSalaryPayment, deleteSalaryPayment, deleteSalaryRate, setSalaryBonus, setSalaryRate, updateSalaryPayment, updateSalaryRate, useDb } from "@/lib/data/store";
 import { canSetSalaryRates } from "@/lib/data/permissions";
 import { branchScope, lookups, rateFor, salaryRows, seesAllBranches, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
 import { CASH_LABEL, type CashType, type Role, type SalaryAssignment, type SalaryPayment, type SalaryRate } from "@/lib/data/types";
@@ -139,6 +139,7 @@ function Rates() {
   const current = rateFor(db, role, THIS_YEAR, THIS_MONTH);
   const [kind, setKind] = useState<SalaryRate["kind"]>(current?.kind ?? "KPI");
   const [amount, setAmount] = useState("");
+  const [editing, setEditing] = useState<SalaryRate | null>(null);
   const staffCount = (r: Role) => db.users.filter((u) => u.active && u.role === r).length;
 
   return (
@@ -198,6 +199,7 @@ function Rates() {
               <Th right>Narx</Th>
               <Th right>Xodimlar</Th>
               <Th>Amal qiladi</Th>
+              <Th />
             </tr>
           </thead>
           <tbody>
@@ -213,13 +215,100 @@ function Rates() {
                   </Td>
                   <Td right>{staffCount(r)}</Td>
                   <Td className="text-muted">{rate ? `${MONTHS[rate.fromMonth - 1]} ${rate.fromYear} dan` : "—"}</Td>
+                  <Td className="text-right">
+                    {rate && (
+                      <button
+                        type="button"
+                        onClick={() => setEditing(rate)}
+                        aria-label={`${r} narxini tahrirlash`}
+                        title="Tahrirlash"
+                        className="inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-primary-soft hover:text-primary"
+                      >
+                        <Pencil size={15} aria-hidden="true" />
+                      </button>
+                    )}
+                  </Td>
                 </tr>
               );
             })}
           </tbody>
         </Table>
       </Card>
+      {editing && <EditRate key={editing.id} rate={editing} onClose={() => setEditing(null)} />}
     </div>
+  );
+}
+
+/** Changes or removes a role's rate, from a month the manager picks. */
+function EditRate({ rate, onClose }: { rate: SalaryRate; onClose: () => void }) {
+  const { db } = useDb();
+  const start = rate.fromYear * 12 + rate.fromMonth - 1;
+  const now = THIS_YEAR * 12 + THIS_MONTH - 1;
+  const months = Array.from({ length: Math.max(now - start, 0) + 1 }, (_, i) => start + i);
+  const label = (t: number) => `${MONTHS[t % 12]} ${Math.floor(t / 12)}`;
+  const [kind, setKind] = useState(rate.kind);
+  const [amount, setAmount] = useState(String(rate.amount));
+  const [from, setFrom] = useState(months.at(-1)!);
+  const same = kind === rate.kind && Number(amount) === rate.amount;
+  // What applies again if this rate is deleted.
+  const before = db.salaryRates.filter((r) => r.role === rate.role && r.fromYear * 12 + r.fromMonth - 1 < start).at(-1);
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Narxni tahrirlash — ${rate.role}`}
+      footer={
+        <>
+          <DeleteButton
+            onDelete={() => {
+              deleteSalaryRate(rate.id);
+              onClose();
+            }}
+          />
+          <Button variant="secondary" onClick={onClose}>
+            Bekor qilish
+          </Button>
+          <Button
+            disabled={!Number(amount) || same}
+            onClick={() => {
+              updateSalaryRate(rate.id, { kind, amount: Number(amount), fromYear: Math.floor(from / 12), fromMonth: (from % 12) + 1 });
+              onClose();
+            }}
+          >
+            Saqlash
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-4 rounded-lg bg-surface-2 px-3 py-2 text-sm">
+        Hozirgi: <b className="num">{money(rate.amount)}</b> {rate.kind === "KPI" ? "/ kun" : "/ oy"}, {label(start)} dan
+      </p>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="Turi">
+          {(id) => (
+            <Select id={id} value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="KPI">KPI (kuniga)</option>
+              <option value="Belgilangan">Belgilangan (oyiga)</option>
+            </Select>
+          )}
+        </Field>
+        <Field label="Narx (soʻm)">{(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}</Field>
+        <Field label="Qaysi oydan" className="sm:col-span-2" hint={`${label(from)} va undan keyingi oyliklar yangi narxda hisoblanadi${from > start ? ", oldingi oylar oʻzgarmaydi" : ""}`}>
+          {(id) => (
+            <Select id={id} value={from} onChange={(e) => setFrom(Number(e.target.value))}>
+              {months.map((t) => (
+                <option key={t} value={t}>
+                  {label(t)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      </div>
+      <p className="mt-4 text-xs text-muted">
+        Oʻchirilsa, {label(start)} dan boshlab {before ? `oldingi narx amal qiladi: ${money(before.amount)} ${before.kind === "KPI" ? "/ kun" : "/ oy"}` : "bu lavozimga narx belgilanmagan boʻladi"}.
+      </p>
+    </Modal>
   );
 }
 

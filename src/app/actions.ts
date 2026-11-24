@@ -404,6 +404,53 @@ export async function setSalaryRate(role: string, kind: string, amount: number) 
   });
 }
 
+/** The rate in force for its role; an older, replaced one is never edited. */
+async function liveRate(id: string) {
+  const [r] = await db.select().from(s.salaryRates).where(eq(s.salaryRates.id, id));
+  if (!r) deny("Narx topilmadi");
+  const [last] = await db.select({ id: s.salaryRates.id }).from(s.salaryRates).where(eq(s.salaryRates.role, r.role)).orderBy(desc(s.salaryRates.createdAt)).limit(1);
+  if (last?.id !== id) deny("Bu narx allaqachon yangilangan, sahifani yangilang");
+  return r;
+}
+
+/**
+ * Changes a role's rate from the chosen month on. The rate's own first month corrects it in
+ * place; a later month adds a new rate, so months already worked keep the old one.
+ */
+export async function updateSalaryRate(id: string, p: { kind: string; amount: number; fromYear: number; fromMonth: number }) {
+  return act(async (u) => {
+    if (!canSetSalaryRates(u.role)) deny();
+    if (p.kind !== "KPI" && p.kind !== "Belgilangan") deny();
+    const old = await liveRate(id);
+    const values = { kind: p.kind, amount: money(p.amount), fromYear: whole(p.fromYear, 2020, 2100, "Yil"), fromMonth: whole(p.fromMonth, 1, 12, "Oy") };
+    const now = period(todayIso());
+    const at = (y: number, m: number) => y * 12 + m;
+    const from = at(values.fromYear, values.fromMonth);
+    if (from < at(old.fromYear, old.fromMonth) || from > Math.max(at(now.year, now.month), at(old.fromYear, old.fromMonth))) deny("Oy notoʻgʻri");
+    if (from === at(old.fromYear, old.fromMonth)) {
+      await db.update(s.salaryRates).set({ kind: values.kind, amount: values.amount }).where(eq(s.salaryRates.id, id));
+      await log("salary_rates", id, "update", old, values, u);
+    } else {
+      const row = { id: newId(), role: old.role, ...values, createdBy: u.id };
+      await db.insert(s.salaryRates).values(row);
+      await log("salary_rates", row.id, "insert", null, row, u);
+    }
+  });
+}
+
+/** Removes a role's rate, with the replaced entries of the same month; the earlier month's rate, if any, applies again. */
+export async function deleteSalaryRate(id: string) {
+  return act(async (u) => {
+    if (!canSetSalaryRates(u.role)) deny();
+    const r = await liveRate(id);
+    const gone = await db
+      .delete(s.salaryRates)
+      .where(and(eq(s.salaryRates.role, r.role), eq(s.salaryRates.fromYear, r.fromYear), eq(s.salaryRates.fromMonth, r.fromMonth)))
+      .returning();
+    for (const x of gone) await log("salary_rates", x.id, "delete", x, null, u);
+  });
+}
+
 // ── Leads and contracts ──────────────────────────────────────────────────
 export async function addLead(l: { branchId: string; firstName: string; lastName: string; gender: string; ageGroup: number; address: string; sourceId: string; status: string; fatherName: string; fatherPhone: string; motherName: string; motherPhone: string }) {
   return act(async (u) => {
