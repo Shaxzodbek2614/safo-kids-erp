@@ -16,6 +16,9 @@ const monthOf = (isoDate: string) => {
   return { y, m };
 };
 
+/** A card or bank payment still waiting for its confirmation. Cash never needs one (old AppSheet rows may still carry the mark). */
+export const awaitsNonCash = (p: { cashType: string | null; nonCashStatus: string | null }) => p.cashType !== "Cash" && p.nonCashStatus === "Tasdiqlashga";
+
 // ── Access ───────────────────────────────────────────────────────────────
 export function seesAllBranches(s: Session) {
   return s.role === "Admin" || s.role === "Bosh menejer";

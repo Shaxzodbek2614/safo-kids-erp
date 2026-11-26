@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { confirmChargeDiscount, confirmPayment, confirmTransfer, useDb } from "@/lib/data/store";
-import { branchScope, lookups, studentName } from "@/lib/data/calc";
+import { awaitsNonCash, branchScope, lookups, studentName } from "@/lib/data/calc";
 import { canSeeInternalFlow } from "@/lib/data/permissions";
 import { CASH_LABEL } from "@/lib/data/types";
 import { MONTHS, date, money } from "@/lib/format";
@@ -17,7 +17,7 @@ export default function ApprovalsPage() {
 
   const chargeDiscounts = db.charges.filter((c) => scope.includes(c.branchId) && c.discountStatus === "Tasdiqlashga" && c.discount > 0);
   const payDiscounts = db.payments.filter((p) => scope.includes(p.branchId) && p.discountStatus === "Tasdiqlashga");
-  const noncash = db.payments.filter((p) => scope.includes(p.branchId) && p.nonCashStatus === "Tasdiqlashga");
+  const noncash = db.payments.filter((p) => scope.includes(p.branchId) && awaitsNonCash(p));
   const transfers = db.transfers.filter((t) => t.status === "Tasdiqlashga");
   const showTransfers = canSeeInternalFlow(session.role);
 

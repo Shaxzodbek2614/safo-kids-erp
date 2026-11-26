@@ -147,7 +147,9 @@ export async function updatePayment(id: string, patch: { amount: number; date: s
     const [acc] = await db.select().from(s.accounts).where(eq(s.accounts.id, patch.accountId));
     if (!acc || acc.cashType !== patch.cashType) deny("Hisob notoʻgʻri");
     const forMonth = patch.year !== undefined ? payFor(patch.date, patch.year, patch.month) : { year: before.year, month: before.month };
-    const after = { amount: money(patch.amount), date: patch.date, ...forMonth, cashType: patch.cashType, accountId: acc.id, comment: clean(patch.comment), updatedAt: sql`now()` as never, updatedBy: u.id };
+    // A payment turned into cash needs no confirmation; one turned into card or bank waits for it again.
+    const kind = patch.cashType === before.cashType ? {} : patch.cashType === "Cash" ? { nonCashStatus: null, nonCashConfirmedBy: null } : { nonCashStatus: "Tasdiqlashga", nonCashConfirmedBy: null };
+    const after = { amount: money(patch.amount), date: patch.date, ...forMonth, cashType: patch.cashType, accountId: acc.id, ...kind, comment: clean(patch.comment), updatedAt: sql`now()` as never, updatedBy: u.id };
     await db.update(s.payments).set(after).where(eq(s.payments.id, id));
     await log("payments", id, "update", before, patch, u);
   });
@@ -172,6 +174,7 @@ export async function confirmPayment(id: string, what: "discount" | "noncash") {
     const allowed =
       u.role === "Admin" || (u.role === "Bosh menejer" && age <= 30) || (what === "discount" && u.role === "Filial menejeri" && age <= 7);
     if (!allowed) deny("Tasdiqlash muddati oʻtgan yoki ruxsat yoʻq");
+    if (what === "noncash" && p.cashType === "Cash") deny("Naqd toʻlov tasdiqlanmaydi");
     await db.update(s.payments).set(what === "discount" ? { discountStatus: "Tasdiqlandi", discountConfirmedBy: u.fullName } : { nonCashStatus: "Tasdiqlandi", nonCashConfirmedBy: u.fullName }).where(eq(s.payments.id, id));
     await log("payments", id, `confirm-${what}`, null, null, u);
   });

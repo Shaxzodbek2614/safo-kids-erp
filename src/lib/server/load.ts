@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { canSeeExternalFlow, canSeeInternalFlow } from "@/lib/data/permissions";
 import { financeIndex } from "@/lib/data/calc";
@@ -307,7 +307,7 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
     const pay = await db
       .select(paymentCols)
       .from(s.payments)
-      .where(and(inArray(s.payments.branchId, scope), or(eq(s.payments.discountStatus, "Tasdiqlashga"), eq(s.payments.nonCashStatus, "Tasdiqlashga"))));
+      .where(and(inArray(s.payments.branchId, scope), or(eq(s.payments.discountStatus, "Tasdiqlashga"), and(eq(s.payments.nonCashStatus, "Tasdiqlashga"), ne(s.payments.cashType, "Cash")))));
     const ch = await db
       .select(chargeCols)
       .from(s.charges)

@@ -5,7 +5,7 @@ import { Pencil, Plus } from "lucide-react";
 import { addExpense, deleteExpense, updateExpense, useDb } from "@/lib/data/store";
 import { branchScope, lookups, seesAllBranches, THIS_MONTH, THIS_YEAR, TODAY } from "@/lib/data/calc";
 import { CASH_LABEL, type CashType, type Expense } from "@/lib/data/types";
-import { MONTHS, date, money } from "@/lib/format";
+import { MONTHS, cn, date, money } from "@/lib/format";
 import { Button, Card, CardHeader, Field, Input, Modal, PageHeader, Progress, Select, Table, Td, Textarea, Th } from "@/components/ui";
 import { ExcelButton } from "@/components/excel-button";
 
@@ -14,16 +14,19 @@ export default function ExpensesPage() {
   const scope = branchScope(db, session);
   const L = lookups(db);
   const [month, setMonth] = useState(THIS_MONTH - 1);
+  const [categoryId, setCategoryId] = useState("");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
   const canEdit = (e: Expense) => seesAllBranches(session) || e.createdBy === session.userId;
 
-  const rows = db.expenses
+  const inMonth = db.expenses
     .filter((e) => (e.branchId === null || scope.includes(e.branchId)) && e.year === THIS_YEAR && e.month === month)
     .sort((a, b) => b.date.localeCompare(a.date));
-  const total = rows.reduce((s, e) => s + e.quantity * e.unitPrice, 0);
+  const rows = inMonth.filter((e) => !categoryId || e.categoryId === categoryId);
+  const total = inMonth.reduce((s, e) => s + e.quantity * e.unitPrice, 0);
+  const shown = rows.reduce((s, e) => s + e.quantity * e.unitPrice, 0);
   const byCat = db.expenseCategories
-    .map((c) => ({ c, sum: rows.filter((e) => e.categoryId === c.id).reduce((s, e) => s + e.quantity * e.unitPrice, 0) }))
+    .map((c) => ({ c, sum: inMonth.filter((e) => e.categoryId === c.id).reduce((s, e) => s + e.quantity * e.unitPrice, 0) }))
     .filter((x) => x.sum > 0)
     .sort((a, b) => b.sum - a.sum);
 
@@ -47,15 +50,26 @@ export default function ExpensesPage() {
             <label htmlFor="em" className="sr-only">
               Oy
             </label>
-            <Select id="em" value={month} onChange={(e) => setMonth(Number(e.target.value))} className="w-44">
+            <Select id="em" value={month} onChange={(e) => setMonth(Number(e.target.value))} className="sm:w-44">
               {MONTHS.slice(0, THIS_MONTH).map((m, i) => (
                 <option key={m} value={i + 1}>
                   {m} {THIS_YEAR}
                 </option>
               ))}
             </Select>
+            <Select aria-label="Kategoriya" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="sm:w-52">
+              <option value="">Barcha kategoriyalar</option>
+              {db.expenseCategories
+                .filter((c) => c.id === categoryId || byCat.some((x) => x.c.id === c.id))
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </Select>
             <p className="ml-auto text-sm">
-              Jami: <b className="num">{money(total)}</b> soʻm
+              {categoryId ? `${rows.length} ta · ` : "Jami: "}
+              <b className="num">{money(shown)}</b> soʻm
             </p>
           </div>
           <Table>
@@ -106,11 +120,18 @@ export default function ExpensesPage() {
           <ul className="flex flex-col gap-4 p-5">
             {byCat.map(({ c, sum }) => (
               <li key={c.id}>
-                <div className="mb-1.5 flex justify-between gap-3 text-sm">
-                  <span className="font-semibold">{c.name}</span>
-                  <span className="num text-muted">{money(sum)}</span>
-                </div>
-                <Progress value={total ? sum / total : 0} />
+                <button
+                  type="button"
+                  aria-pressed={categoryId === c.id}
+                  onClick={() => setCategoryId(categoryId === c.id ? "" : c.id)}
+                  className={cn("-m-2 block w-[calc(100%+1rem)] rounded-lg p-2 text-left hover:bg-surface-2", categoryId === c.id && "bg-primary-soft")}
+                >
+                  <span className="mb-1.5 flex justify-between gap-3 text-sm">
+                    <span className="font-semibold">{c.name}</span>
+                    <span className="num text-muted">{money(sum)}</span>
+                  </span>
+                  <Progress value={total ? sum / total : 0} />
+                </button>
               </li>
             ))}
           </ul>

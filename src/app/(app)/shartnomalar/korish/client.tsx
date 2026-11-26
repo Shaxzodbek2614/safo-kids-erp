@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { ArrowLeft, BadgePercent, Pencil, Phone, Plus, Printer } from "lucide-react";
 import { useDb } from "@/lib/data/store";
 import { paymentCashTypes } from "@/lib/data/permissions";
-import { chargeRows, contractStatus, financeIndex, groupLabel, lookups, studentName } from "@/lib/data/calc";
+import { awaitsNonCash, chargeRows, contractStatus, financeIndex, groupLabel, lookups, studentName } from "@/lib/data/calc";
 import { CASH_LABEL } from "@/lib/data/types";
 import { MONTHS, cn, date, money, phone } from "@/lib/format";
 import { PersonForm } from "@/components/person-form";
@@ -150,7 +150,7 @@ export default function ContractPage() {
                         {money(p.amount)}
                       </Td>
                       <Td>
-                        {CASH_LABEL[p.cashType ?? ""] ?? "—"} {p.nonCashStatus === "Tasdiqlashga" && <Badge tone="warning">Tasdiqlanmagan</Badge>}
+                        {CASH_LABEL[p.cashType ?? ""] ?? "—"} {awaitsNonCash(p) && <Badge tone="warning">Tasdiqlanmagan</Badge>}
                       </Td>
                       <Td>{L.account.get(p.accountId)?.name}</Td>
                       <Td className="text-muted">{L.user.get(p.accountantId)?.fullName}</Td>

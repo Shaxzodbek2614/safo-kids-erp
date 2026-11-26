@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { canSee, NAV } from "@/components/shell/nav";
-import { contractStatus, financeIndex, lookups, studentName } from "@/lib/data/calc";
+import { awaitsNonCash, contractStatus, financeIndex, lookups, studentName } from "@/lib/data/calc";
 import { CASH_LABEL } from "@/lib/data/types";
 import { loadData } from "@/lib/server/load";
 import { currentUser } from "@/lib/server/session";
@@ -71,7 +71,7 @@ export async function GET(req: Request, ctx: RouteContext<"/export/[name]">) {
           .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
           .map((p) => {
             const c = L.contract.get(p.contractId);
-            return [p.date, c ? studentName(L, c.studentId) : "—", c?.number, L.branch.get(p.branchId)?.name, p.year, MONTHS[p.month - 1], p.amount, CASH_LABEL[p.cashType ?? ""] ?? "", L.account.get(p.accountId)?.name, p.discount || null, p.discount ? p.discountStatus : null, p.nonCashStatus, L.user.get(p.accountantId)?.fullName, p.comment];
+            return [p.date, c ? studentName(L, c.studentId) : "—", c?.number, L.branch.get(p.branchId)?.name, p.year, MONTHS[p.month - 1], p.amount, CASH_LABEL[p.cashType ?? ""] ?? "", L.account.get(p.accountId)?.name, p.discount || null, p.discount ? p.discountStatus : null, p.cashType === "Cash" ? null : awaitsNonCash(p) ? "Tasdiqlashga" : p.nonCashStatus, L.user.get(p.accountantId)?.fullName, p.comment];
           }),
       };
     },

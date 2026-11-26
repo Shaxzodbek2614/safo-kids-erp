@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { addPayment, contractCharges, deletePayment, updatePayment, useDb } from "@/lib/data/store";
 import { canEditPayments, paymentCashTypes } from "@/lib/data/permissions";
-import { branchScope, contractStatus, financeIndex, lookups, seesAllBranches, studentName, THIS_MONTH, THIS_YEAR, TODAY } from "@/lib/data/calc";
+import { awaitsNonCash, branchScope, contractStatus, financeIndex, lookups, seesAllBranches, studentName, THIS_MONTH, THIS_YEAR, TODAY } from "@/lib/data/calc";
 import { CASH_LABEL, type CashType, type Payment } from "@/lib/data/types";
 import { MONTHS, date, money } from "@/lib/format";
 import { Badge, Button, Card, Field, IconButton, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Td, Textarea, Th } from "@/components/ui";
@@ -18,6 +18,7 @@ export default function PaymentsPage({ month }: { month: number }) {
   const scope = branchScope(db, session);
   const L = lookups(db);
   const [q, setQ] = useState("");
+  const [kind, setKind] = useState("");
   const router = useRouter();
   const [loading, startLoading] = useTransition();
   const setMonth = (m: number) => startLoading(() => router.replace(`/tolovlar?oy=${m}`, { scroll: false }));
@@ -28,7 +29,9 @@ export default function PaymentsPage({ month }: { month: number }) {
   const canEdit = canEditPayments(session.role);
 
   const inMonth = db.payments.filter((p) => scope.includes(p.branchId) && p.year === THIS_YEAR && p.month === month);
+  const kinds = Object.keys(CASH_LABEL).filter((k) => inMonth.some((p) => p.cashType === k));
   const rows = inMonth
+    .filter((p) => !kind || p.cashType === kind)
     .filter((p) => !q || studentName(L, L.contract.get(p.contractId)?.studentId ?? "").toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const sum = (xs: typeof rows) => xs.reduce((s, p) => s + p.amount, 0);
@@ -53,7 +56,7 @@ export default function PaymentsPage({ month }: { month: number }) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Stat label={`${MONTHS[month - 1]} jami`} value={money(sum(inMonth))} hint={`${inMonth.length} ta toʻlov`} />
         <Stat label="Naqd" value={money(sum(inMonth.filter((p) => p.cashType === "Cash")))} />
-        <Stat label="Karta va bank" value={money(sum(inMonth.filter((p) => p.cashType !== "Cash")))} hint={`${inMonth.filter((p) => p.nonCashStatus === "Tasdiqlashga").length} ta tasdiqlanmagan`} />
+        <Stat label="Karta va bank" value={money(sum(inMonth.filter((p) => p.cashType !== "Cash")))} hint={`${inMonth.filter(awaitsNonCash).length} ta tasdiqlanmagan`} />
       </div>
 
       <Card className="mt-6">
@@ -62,14 +65,24 @@ export default function PaymentsPage({ month }: { month: number }) {
           <label htmlFor="pm" className="sr-only">
             Oy
           </label>
-          <Select id="pm" value={month} onChange={(e) => setMonth(Number(e.target.value))} className="w-44">
+          <Select id="pm" value={month} onChange={(e) => setMonth(Number(e.target.value))} className="sm:w-44">
             {MONTHS.slice(0, THIS_MONTH).map((m, i) => (
               <option key={m} value={i + 1}>
                 {m} {THIS_YEAR}
               </option>
             ))}
           </Select>
-          <p className="ml-auto text-sm text-muted">{loading ? "Yuklanmoqda…" : `${rows.length} ta`}</p>
+          <Select aria-label="Pul shakli" value={kind} onChange={(e) => setKind(e.target.value)} className="sm:w-44">
+            <option value="">Barcha pul shakllari</option>
+            {[...new Set([...kinds, ...(kind ? [kind] : [])])].map((k) => (
+              <option key={k} value={k}>
+                {CASH_LABEL[k]}
+              </option>
+            ))}
+          </Select>
+          <p className="ml-auto text-sm text-muted">
+            {loading ? "Yuklanmoqda…" : kind || q ? <>{rows.length} ta · <b className="num text-text">{money(sum(rows))}</b> soʻm</> : `${rows.length} ta`}
+          </p>
         </div>
         <Table>
           <thead>
@@ -110,7 +123,7 @@ export default function PaymentsPage({ month }: { month: number }) {
                   <Td>
                     <span className="inline-flex items-center gap-2">
                       {CASH_LABEL[p.cashType ?? ""] ?? "—"}
-                      {p.nonCashStatus === "Tasdiqlashga" && <Badge tone="warning">Kutmoqda</Badge>}
+                      {awaitsNonCash(p) && <Badge tone="warning">Kutmoqda</Badge>}
                     </span>
                   </Td>
                   <Td>{L.account.get(p.accountId)?.name}</Td>
