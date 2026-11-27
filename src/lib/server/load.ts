@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { canSeeExternalFlow, canSeeInternalFlow } from "@/lib/data/permissions";
 import { financeIndex } from "@/lib/data/calc";
@@ -125,11 +125,19 @@ const paymentCols = {
 };
 const studentCols = { id: s.students.id, branchId: s.students.branchId, firstName: s.students.firstName, lastName: s.students.lastName, parentName: s.students.parentName, gender: s.students.gender, birthDate: s.students.birthDate };
 
+/** Payments dated within that month, whatever month they pay for. */
+function paidIn(year: number, month: number) {
+  const iso = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}-01`;
+  return and(gte(s.payments.date, iso(year, month)), lt(s.payments.date, month === 12 ? iso(year + 1, 1) : iso(year, month + 1)));
+}
+
 export interface LoadOptions {
   contractId?: string;
   since?: string;
   /** payments: only this month of the current year. */
   month?: number;
+  /** With month: also the payments made in that month for another month, for daily totals. */
+  paidInMonth?: boolean;
   /** paymentTotals: only from this month of the current year on. */
   paymentsFromMonth?: number;
   /** crm: skip the students of the contracts (the page shows no child names). */
@@ -291,7 +299,7 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
         and(
           inArray(s.payments.branchId, scope),
           opts.contractId ? eq(s.payments.contractId, opts.contractId) : undefined,
-          opts.month ? and(eq(s.payments.year, now.year), eq(s.payments.month, opts.month)) : undefined,
+          opts.month ? or(and(eq(s.payments.year, now.year), eq(s.payments.month, opts.month)), opts.paidInMonth ? paidIn(now.year, opts.month) : undefined) : undefined,
         ),
       );
   } else if (has("paymentTotals")) {

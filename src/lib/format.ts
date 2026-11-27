@@ -43,6 +43,14 @@ export function dateLong(iso: string): string {
   return `${d}-${MONTHS[m - 1].toLowerCase()}, ${y}`;
 }
 
+const WEEKDAYS = ["yakshanba", "dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba"];
+
+/** "2026-11-26" -> "26-noyabr, payshanba" */
+export function weekdayLong(iso: string): string {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return `${d}-${MONTHS[m - 1].toLowerCase()}, ${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}`;
+}
+
 /** 901234567 -> "+998 90 123 45 67" */
 export function phone(p: string | null | undefined): string {
   if (!p) return "—";

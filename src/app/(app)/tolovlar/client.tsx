@@ -8,7 +8,7 @@ import { addPayment, contractCharges, deletePayment, updatePayment, useDb } from
 import { canEditPayments, paymentCashTypes } from "@/lib/data/permissions";
 import { awaitsNonCash, branchScope, contractStatus, financeIndex, lookups, seesAllBranches, studentName, THIS_MONTH, THIS_YEAR, TODAY } from "@/lib/data/calc";
 import { CASH_LABEL, type CashType, type Payment } from "@/lib/data/types";
-import { MONTHS, date, money } from "@/lib/format";
+import { MONTHS, date, money, weekdayLong } from "@/lib/format";
 import { Badge, Button, Card, Field, IconButton, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Td, Textarea, Th } from "@/components/ui";
 import { ExcelButton } from "@/components/excel-button";
 
@@ -28,13 +28,23 @@ export default function PaymentsPage({ month }: { month: number }) {
   const canAdd = paymentCashTypes(session.role, session.userId, db.accounts).length > 0;
   const canEdit = canEditPayments(session.role);
 
-  const inMonth = db.payments.filter((p) => scope.includes(p.branchId) && p.year === THIS_YEAR && p.month === month);
-  const kinds = Object.keys(CASH_LABEL).filter((k) => inMonth.some((p) => p.cashType === k));
-  const rows = inMonth
+  // The totals count what is paid for the month; the list also shows what was
+  // paid during it for other months, so each day's total is the money taken that day.
+  const ym = `${THIS_YEAR}-${String(month).padStart(2, "0")}`;
+  const mine = db.payments.filter((p) => scope.includes(p.branchId));
+  const inMonth = mine.filter((p) => p.year === THIS_YEAR && p.month === month);
+  const kinds = Object.keys(CASH_LABEL).filter((k) => mine.some((p) => p.cashType === k));
+  const rows = mine
     .filter((p) => !kind || p.cashType === kind)
     .filter((p) => !q || studentName(L, L.contract.get(p.contractId)?.studentId ?? "").toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const sum = (xs: typeof rows) => xs.reduce((s, p) => s + p.amount, 0);
+  const days = new Map<string, Payment[]>();
+  for (const p of rows) {
+    const key = p.date.startsWith(ym) ? p.date.slice(0, 10) : "earlier";
+    days.set(key, [...(days.get(key) ?? []), p]);
+  }
+  const groups = [...days].sort(([a], [b]) => (a === "earlier" ? 1 : b === "earlier" ? -1 : b.localeCompare(a)));
 
   return (
     <>
@@ -99,58 +109,70 @@ export default function PaymentsPage({ month }: { month: number }) {
             </tr>
           </thead>
           <tbody>
-            {rows.slice(0, 300).map((p) => {
-              const c = L.contract.get(p.contractId);
-              return (
-                <tr key={p.id} className="hover:bg-surface-2">
-                  <Td className="text-muted">
-                    {date(p.date)}
-                    {(p.year !== Number(p.date.slice(0, 4)) || p.month !== Number(p.date.slice(5, 7))) && <span className="block text-xs text-primary">{MONTHS[p.month - 1]} uchun</span>}
-                  </Td>
-                  <Td>
-                    {c ? (
-                      <Link href={`/shartnomalar/korish?id=${c.id}`} className="font-semibold hover:text-primary">
-                        {studentName(L, c.studentId)} <span className="font-normal text-muted">№ {c.number}</span>
-                      </Link>
-                    ) : (
-                      "—"
-                    )}
-                  </Td>
-                  <Td>{L.branch.get(p.branchId)?.name}</Td>
-                  <Td right className="font-semibold">
-                    {money(p.amount)}
-                  </Td>
-                  <Td>
-                    <span className="inline-flex items-center gap-2">
-                      {CASH_LABEL[p.cashType ?? ""] ?? "—"}
-                      {awaitsNonCash(p) && <Badge tone="warning">Kutmoqda</Badge>}
-                    </span>
-                  </Td>
-                  <Td>{L.account.get(p.accountId)?.name}</Td>
-                  <Td>
-                    {p.discount ? (
-                      <span className="inline-flex items-center gap-2">
-                        <span className="num">{money(p.discount)}</span>
-                        <Badge tone={p.discountStatus === "Tasdiqlandi" ? "success" : "warning"}>{p.discountStatus === "Tasdiqlandi" ? "Tasdiqlangan" : "Kutmoqda"}</Badge>
-                      </span>
-                    ) : (
-                      "—"
-                    )}
-                  </Td>
-                  <Td className="text-muted">{L.user.get(p.accountantId)?.fullName}</Td>
-                  {canEdit && (
-                    <Td className="text-right">
-                      <IconButton label="Tahrirlash" onClick={() => setEditing(p)}>
-                        <Pencil size={16} aria-hidden="true" />
-                      </IconButton>
-                      <IconButton label="Oʻchirish" className="hover:text-danger" onClick={() => setRemoving(p)}>
-                        <Trash2 size={16} aria-hidden="true" />
-                      </IconButton>
+            {groups.map(([day, ps]) => [
+              <tr key={day} className="bg-surface-2">
+                <th scope="rowgroup" colSpan={3} className="border-b border-border px-4 py-2 text-left text-sm font-bold">
+                  {day === "earlier" ? `Boshqa oylarda toʻlangan, ${MONTHS[month - 1].toLowerCase()} uchun` : weekdayLong(day)}
+                </th>
+                <td className="num whitespace-nowrap border-b border-border px-4 py-2 text-right text-sm font-bold">{money(sum(ps))}</td>
+                <td colSpan={canEdit ? 5 : 4} className="border-b border-border px-4 py-2 text-sm text-muted">
+                  {ps.length} ta toʻlov
+                  {kinds.length > 1 && !kind && kinds.map((k) => ps.some((p) => p.cashType === k) && <span key={k}> · {CASH_LABEL[k]} <span className="num">{money(sum(ps.filter((p) => p.cashType === k)))}</span></span>)}
+                </td>
+              </tr>,
+              ...ps.map((p) => {
+                const c = L.contract.get(p.contractId);
+                return (
+                  <tr key={p.id} className="hover:bg-surface-2">
+                    <Td className="text-muted">
+                      {date(p.date)}
+                      {(p.year !== Number(p.date.slice(0, 4)) || p.month !== Number(p.date.slice(5, 7))) && <span className="block text-xs text-primary">{MONTHS[p.month - 1]} uchun</span>}
                     </Td>
-                  )}
-                </tr>
-              );
-            })}
+                    <Td>
+                      {c ? (
+                        <Link href={`/shartnomalar/korish?id=${c.id}`} className="font-semibold hover:text-primary">
+                          {studentName(L, c.studentId)} <span className="font-normal text-muted">№ {c.number}</span>
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
+                    </Td>
+                    <Td>{L.branch.get(p.branchId)?.name}</Td>
+                    <Td right className="font-semibold">
+                      {money(p.amount)}
+                    </Td>
+                    <Td>
+                      <span className="inline-flex items-center gap-2">
+                        {CASH_LABEL[p.cashType ?? ""] ?? "—"}
+                        {awaitsNonCash(p) && <Badge tone="warning">Kutmoqda</Badge>}
+                      </span>
+                    </Td>
+                    <Td>{L.account.get(p.accountId)?.name}</Td>
+                    <Td>
+                      {p.discount ? (
+                        <span className="inline-flex items-center gap-2">
+                          <span className="num">{money(p.discount)}</span>
+                          <Badge tone={p.discountStatus === "Tasdiqlandi" ? "success" : "warning"}>{p.discountStatus === "Tasdiqlandi" ? "Tasdiqlangan" : "Kutmoqda"}</Badge>
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </Td>
+                    <Td className="text-muted">{L.user.get(p.accountantId)?.fullName}</Td>
+                    {canEdit && (
+                      <Td className="text-right">
+                        <IconButton label="Tahrirlash" onClick={() => setEditing(p)}>
+                          <Pencil size={16} aria-hidden="true" />
+                        </IconButton>
+                        <IconButton label="Oʻchirish" className="hover:text-danger" onClick={() => setRemoving(p)}>
+                          <Trash2 size={16} aria-hidden="true" />
+                        </IconButton>
+                      </Td>
+                    )}
+                  </tr>
+                );
+              }),
+            ])}
           </tbody>
         </Table>
       </Card>

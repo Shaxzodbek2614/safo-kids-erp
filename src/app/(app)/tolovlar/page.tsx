@@ -11,7 +11,7 @@ export default async function Page({ searchParams }: PageProps<"/tolovlar">) {
   const asked = Number(typeof oy === "string" ? oy : NaN);
   // Only the chosen month of this year is sent; the month picker reloads the page.
   const month = Number.isInteger(asked) && asked >= 1 && asked <= thisMonth ? asked : thisMonth;
-  const data = await loadData(user, ["crm", "finance", "payments"], { month });
+  const data = await loadData(user, ["crm", "finance", "payments"], { month, paidInMonth: true });
   return (
     <DbProvider data={data} user={user}>
       <Client month={month} />
