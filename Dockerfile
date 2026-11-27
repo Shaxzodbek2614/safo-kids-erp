@@ -6,6 +6,10 @@ RUN npm ci
 
 FROM deps AS build
 COPY . .
+# Server action IDs are hashed with this key. Without a fixed one every build
+# gets a random key, so each deploy breaks saving on pages left open.
+ARG NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
+ENV NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=$NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
 # Only checked at import time during the build; nothing connects.
 RUN DATABASE_URL=postgres://build@localhost/build npm run build
 

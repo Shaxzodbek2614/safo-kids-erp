@@ -2,7 +2,7 @@
 
 // Pages get their data from the server as a prop. Writes go to the server
 // actions in src/app/actions.ts and the page data is then refreshed.
-import { useRouter } from "next/navigation";
+import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useReducer, useSyncExternalStore, type ReactNode } from "react";
 import * as api from "@/app/actions";
 import type { ActionResult, Attendance, DB, FileRef, Grade, Role, Session, StaffAttendance, TelegramReport } from "./types";
@@ -59,8 +59,27 @@ export function useDb(): { db: DB; session: Session } {
   return { db: ctx.db, session: { role: ctx.user.role, userId: ctx.user.id, branchId } };
 }
 
+// A page opened before a deploy may call actions the new build no longer
+// has; it can only recover by loading again. Anything else thrown here
+// (no network, a server crash) used to vanish and leave optimistic marks
+// on screen as if saved.
+function failed(err: unknown) {
+  if (err && typeof err === "object" && "digest" in err && String(err.digest).startsWith("NEXT_")) throw err;
+  if (unstable_isUnrecognizedActionError(err)) {
+    setUi({ error: "Tizim yangilandi. Sahifa qayta yuklanmoqda — oxirgi oʻzgarishni yana bir bor kiriting." });
+    setTimeout(() => location.reload(), 1500);
+  } else setUi({ error: "Saqlanmadi. Internet aloqasini tekshirib, qayta urining." });
+}
+
 async function run<T>(call: Promise<ActionResult<T>>): Promise<T | undefined> {
-  const res = await call;
+  let res: ActionResult<T>;
+  try {
+    res = await call;
+  } catch (err) {
+    failed(err);
+    live?.refresh();
+    return undefined;
+  }
   if (!res.ok) setUi({ error: res.error ?? "Xatolik" });
   live?.refresh();
   return res.value;
@@ -94,9 +113,14 @@ export const addLeadComment = (leadId: string, text: string) => run(api.addLeadC
 export const createContractFromLead = (leadId: string) => run(api.createContractFromLead(leadId));
 export const saveCharge = (p: Parameters<typeof api.saveCharge>[0]) => run(api.saveCharge(p));
 export async function contractCharges(contractId: string) {
-  const res = await api.contractCharges(contractId);
-  if (!res.ok) setUi({ error: res.error ?? "Xatolik" });
-  return res.value ?? [];
+  try {
+    const res = await api.contractCharges(contractId);
+    if (!res.ok) setUi({ error: res.error ?? "Xatolik" });
+    return res.value ?? [];
+  } catch (err) {
+    failed(err);
+    return [];
+  }
 }
 export const updateContract = (id: string, p: Parameters<typeof api.updateContract>[1]) => run(api.updateContract(id, p));
 export const updatePerson = (p: Parameters<typeof api.updatePerson>[0]) => run(api.updatePerson(p));

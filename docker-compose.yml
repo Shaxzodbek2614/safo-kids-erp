@@ -20,7 +20,11 @@ services:
       retries: 10
 
   app:
-    build: { context: ., target: app }
+    build:
+      context: .
+      target: app
+      # Fixed so a deploy keeps the action IDs of pages already open.
+      args: { NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: "${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:-}" }
     restart: unless-stopped
     depends_on:
       postgres: { condition: service_healthy }
@@ -31,6 +35,7 @@ services:
       # From @BotFather. Empty: no weekly report and no sign-in from the bot.
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       APP_URL: https://${DOMAIN:-localhost}
+      NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:-}
     ports:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
     volumes:
