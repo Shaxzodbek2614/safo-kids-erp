@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db, schema as s } from "@/db";
 import { canEditPayments, canMarkStaff, canSeeExternalFlow, canSeeInternalFlow, canSetSalaryRates, paymentCashTypes } from "@/lib/data/permissions";
@@ -397,27 +397,38 @@ export async function setSalaryBonus(assignmentId: string, bonus: number, commen
   });
 }
 
-export async function setSalaryRate(role: string, kind: string, amount: number) {
+/** A rate from this month on: for one person when `userId` is given, else for the whole role. */
+export async function setSalaryRate(p: { role?: string; userId?: string; kind: string; amount: number }) {
   return act(async (u) => {
     if (!canSetSalaryRates(u.role)) deny();
-    if (kind !== "KPI" && kind !== "Belgilangan") deny();
-    const row = { id: newId(), role, kind, amount: money(amount), ...period(todayIso()), createdBy: u.id };
-    await db.insert(s.salaryRates).values({ id: row.id, role, kind, amount: row.amount, fromYear: row.year, fromMonth: row.month, createdBy: u.id });
+    if (p.kind !== "KPI" && p.kind !== "Belgilangan") deny();
+    let role = p.role ?? "";
+    if (p.userId) {
+      const [who] = await db.select({ role: s.users.role, active: s.users.active }).from(s.users).where(eq(s.users.id, p.userId));
+      if (!who?.active) deny("Xodim topilmadi");
+      role = who.role;
+    } else if (!(ROLES as string[]).includes(role)) deny();
+    const { year, month } = period(todayIso());
+    const row = { id: newId(), role, userId: p.userId ?? null, kind: p.kind, amount: money(p.amount), fromYear: year, fromMonth: month, createdBy: u.id };
+    await db.insert(s.salaryRates).values(row);
     await log("salary_rates", row.id, "insert", null, row, u);
   });
 }
 
-/** The rate in force for its role; an older, replaced one is never edited. */
+/** Rates of the same owner: one person's, or the role's own (not its people's). */
+const sameOwner = (r: { role: string; userId: string | null }) => (r.userId ? eq(s.salaryRates.userId, r.userId) : and(eq(s.salaryRates.role, r.role), isNull(s.salaryRates.userId)));
+
+/** The rate in force for its owner; an older, replaced one is never edited. */
 async function liveRate(id: string) {
   const [r] = await db.select().from(s.salaryRates).where(eq(s.salaryRates.id, id));
   if (!r) deny("Narx topilmadi");
-  const [last] = await db.select({ id: s.salaryRates.id }).from(s.salaryRates).where(eq(s.salaryRates.role, r.role)).orderBy(desc(s.salaryRates.createdAt)).limit(1);
+  const [last] = await db.select({ id: s.salaryRates.id }).from(s.salaryRates).where(sameOwner(r)).orderBy(desc(s.salaryRates.createdAt)).limit(1);
   if (last?.id !== id) deny("Bu narx allaqachon yangilangan, sahifani yangilang");
   return r;
 }
 
 /**
- * Changes a role's rate from the chosen month on. The rate's own first month corrects it in
+ * Changes a rate (a role's or one person's) from the chosen month on. The rate's own first month corrects it in
  * place; a later month adds a new rate, so months already worked keep the old one.
  */
 export async function updateSalaryRate(id: string, p: { kind: string; amount: number; fromYear: number; fromMonth: number }) {
@@ -434,21 +445,21 @@ export async function updateSalaryRate(id: string, p: { kind: string; amount: nu
       await db.update(s.salaryRates).set({ kind: values.kind, amount: values.amount }).where(eq(s.salaryRates.id, id));
       await log("salary_rates", id, "update", old, values, u);
     } else {
-      const row = { id: newId(), role: old.role, ...values, createdBy: u.id };
+      const row = { id: newId(), role: old.role, userId: old.userId, ...values, createdBy: u.id };
       await db.insert(s.salaryRates).values(row);
       await log("salary_rates", row.id, "insert", null, row, u);
     }
   });
 }
 
-/** Removes a role's rate, with the replaced entries of the same month; the earlier month's rate, if any, applies again. */
+/** Removes a rate, with the replaced entries of the same month; the earlier rate (for a person: their role's) applies again. */
 export async function deleteSalaryRate(id: string) {
   return act(async (u) => {
     if (!canSetSalaryRates(u.role)) deny();
     const r = await liveRate(id);
     const gone = await db
       .delete(s.salaryRates)
-      .where(and(eq(s.salaryRates.role, r.role), eq(s.salaryRates.fromYear, r.fromYear), eq(s.salaryRates.fromMonth, r.fromMonth)))
+      .where(and(sameOwner(r), eq(s.salaryRates.fromYear, r.fromYear), eq(s.salaryRates.fromMonth, r.fromMonth)))
       .returning();
     for (const x of gone) await log("salary_rates", x.id, "delete", x, null, u);
   });

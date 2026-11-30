@@ -157,7 +157,7 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
   const groupIds = await allowedGroupIds(user);
   const myAccounts = (rows: { id: string; responsibles: string[] }[]) => rows.filter((a) => seesAll(user) || a.responsibles.includes(user.id)).map((a) => a.id);
 
-  const [branches, usersAll, rooms, groups, accounts, discountTypes, leadSources, rates] = await Promise.all([
+  const [branches, usersAll, rooms, groups, accounts, discountTypes, leadSources, allRates] = await Promise.all([
     db.select().from(s.branches),
     db.select({ id: s.users.id, fullName: s.users.fullName, role: s.users.role, branchIds: s.users.branchIds, phone: s.users.phone, email: s.users.email, kpi: s.users.kpi, active: s.users.active }).from(s.users),
     db.select().from(s.rooms).where(inArray(s.rooms.branchId, scope)),
@@ -167,6 +167,9 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
     db.select().from(s.leadSources),
     db.select().from(s.salaryRates).orderBy(s.salaryRates.createdAt),
   ]);
+
+  // Office staff see everyone's pay; others only the role rates and their own.
+  const rates = isOffice(user) ? allRates : allRates.filter((r) => !r.userId || r.userId === user.id);
 
   const data: DB = {
     branches,

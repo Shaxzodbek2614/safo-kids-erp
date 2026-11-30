@@ -121,7 +121,7 @@ export default function AttendancePage() {
               <ul className="divide-y divide-border">
                 {staff.map(({ user, title }) => {
                   const m = staffMarks.get(user.id);
-                  const rate = rateFor(db, user.role, Number(day.slice(0, 4)), Number(day.slice(5, 7)));
+                  const rate = rateFor(db, user, Number(day.slice(0, 4)), Number(day.slice(5, 7)));
                   return (
                     <li key={user.id} className="flex items-center gap-3 px-4 py-3 sm:px-5">
                       <Avatar name={user.fullName} />

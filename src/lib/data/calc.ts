@@ -168,9 +168,16 @@ export function groupFill(db: DB, g: Group) {
 }
 
 // ── Salaries (TZ 6.5, 13) ────────────────────────────────────────────────
-export function rateFor(db: Pick<DB, "salaryRates">, role: Role, year: number, month: number): SalaryRate | null {
+/** The rate set for the role as a whole (no person). */
+export function roleRateFor(db: Pick<DB, "salaryRates">, role: Role, year: number, month: number): SalaryRate | null {
   const t = ym(year, month);
-  return db.salaryRates.filter((r) => r.role === role && ym(r.fromYear, r.fromMonth) <= t).at(-1) ?? null;
+  return db.salaryRates.filter((r) => !r.userId && r.role === role && ym(r.fromYear, r.fromMonth) <= t).at(-1) ?? null;
+}
+
+/** The person's own rate from its first month on; before that, or without one, their role's rate. */
+export function rateFor(db: Pick<DB, "salaryRates">, user: Pick<User, "id" | "role">, year: number, month: number): SalaryRate | null {
+  const t = ym(year, month);
+  return db.salaryRates.filter((r) => r.userId === user.id && ym(r.fromYear, r.fromMonth) <= t).at(-1) ?? roleRateFor(db, user.role, year, month);
 }
 
 export function salaryRows(db: DB, year: number, month: number, branchIds: string[]) {
@@ -204,7 +211,7 @@ export function salaryRows(db: DB, year: number, month: number, branchIds: strin
   const monthFor = (u: User, y: number, m: number) => {
     const k = `${u.id}-${ym(y, m)}`;
     const a = extras.get(k);
-    const rate = rateFor(db, u.role, y, m);
+    const rate = rateFor(db, u, y, m);
     const present = days.get(k) ?? 0;
     const imported = a?.fixed !== null && a?.fixed !== undefined;
     const fixed = imported ? a.fixed! : rate?.kind === "Belgilangan" ? rate.amount : 0;
@@ -219,7 +226,7 @@ export function salaryRows(db: DB, year: number, month: number, branchIds: strin
     .filter((u) => {
       const a = extras.get(`${u.id}-${ym(year, month)}`);
       if (a) return branchIds.includes(a.branchId);
-      return u.active && rateFor(db, u.role, year, month) !== null && u.branchIds.some((b) => branchIds.includes(b));
+      return u.active && rateFor(db, u, year, month) !== null && u.branchIds.some((b) => branchIds.includes(b));
     })
     .map((user) => {
       const cur = monthFor(user, year, month);

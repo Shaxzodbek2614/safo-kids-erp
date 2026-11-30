@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil } from "lucide-react";
+import { ChevronDown, Pencil } from "lucide-react";
 import { addSalaryPayment, deleteSalaryPayment, deleteSalaryRate, setSalaryBonus, setSalaryRate, updateSalaryPayment, updateSalaryRate, useDb } from "@/lib/data/store";
 import { canSetSalaryRates } from "@/lib/data/permissions";
-import { branchScope, lookups, rateFor, salaryRows, seesAllBranches, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
-import { CASH_LABEL, type CashType, type Role, type SalaryAssignment, type SalaryPayment, type SalaryRate } from "@/lib/data/types";
+import { branchScope, lookups, rateFor, roleRateFor, salaryRows, seesAllBranches, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
+import { CASH_LABEL, type CashType, type Role, type SalaryAssignment, type SalaryPayment, type SalaryRate, type User } from "@/lib/data/types";
 import { MONTHS, cn, date, money } from "@/lib/format";
 import { Avatar, Badge, Button, Card, CardHeader, Empty, Field, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Tabs, Td, Textarea, Th } from "@/components/ui";
 
@@ -133,114 +133,257 @@ export default function SalaryPage() {
   );
 }
 
+const per = (r: SalaryRate) => (r.kind === "KPI" ? "/ kun" : "/ oy");
+
+/** Each person's pay; people without their own rate are paid by their role's rate. */
 function Rates() {
-  const { db } = useDb();
-  const [role, setRole] = useState<Role>("Ustoz");
-  const current = rateFor(db, role, THIS_YEAR, THIS_MONTH);
-  const [kind, setKind] = useState<SalaryRate["kind"]>(current?.kind ?? "KPI");
-  const [amount, setAmount] = useState("");
+  const { db, session } = useDb();
+  const scope = branchScope(db, session);
+  const [q, setQ] = useState("");
+  const [role, setRole] = useState("");
+  const [setting, setSetting] = useState<User | null>(null);
   const [editing, setEditing] = useState<SalaryRate | null>(null);
-  const staffCount = (r: Role) => db.users.filter((u) => u.active && u.role === r).length;
+  const staff = db.users
+    .filter((u) => u.active && PAYROLL_ROLES.includes(u.role) && (!u.branchIds.length || u.branchIds.some((b) => scope.includes(b))))
+    .sort((a, b) => PAYROLL_ROLES.indexOf(a.role) - PAYROLL_ROLES.indexOf(b.role) || a.fullName.localeCompare(b.fullName));
+  const roles = PAYROLL_ROLES.filter((r) => staff.some((u) => u.role === r));
+  const shown = staff.filter((u) => (!role || u.role === role) && (!q || u.fullName.toLowerCase().includes(q.trim().toLowerCase())));
+  const without = staff.filter((u) => !rateFor(db, u, THIS_YEAR, THIS_MONTH)).length;
 
   return (
-    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[17rem_minmax(0,1fr)]">
-      <Card className="self-start">
-        <CardHeader title="Yangi narx" subtitle={`${MONTHS[THIS_MONTH - 1]} oyidan boshlab amal qiladi`} />
-        <form
-          className="flex flex-col gap-4 p-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!Number(amount)) return;
-            setSalaryRate(role, kind, Number(amount));
-            setAmount("");
-          }}
-        >
-          <Field label="Lavozim">
-            {(id) => (
-              <Select
-                id={id}
-                value={role}
-                onChange={(e) => {
-                  const r = e.target.value as Role;
-                  setRole(r);
-                  setKind(rateFor(db, r, THIS_YEAR, THIS_MONTH)?.kind ?? "Belgilangan");
-                }}
-              >
-                {PAYROLL_ROLES.map((r) => (
-                  <option key={r}>{r}</option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Turi" hint={kind === "KPI" ? "Xodim kelgan har bir kun uchun yoziladi" : "Har oy toʻliq yoziladi"}>
-            {(id) => (
-              <Select id={id} value={kind} onChange={(e) => setKind(e.target.value as SalaryRate["kind"])}>
-                <option value="KPI">KPI (kuniga)</option>
-                <option value="Belgilangan">Belgilangan (oyiga)</option>
-              </Select>
-            )}
-          </Field>
-          <Field label="Narx (soʻm)" hint={`Hozirgi: ${current ? money(current.amount) : "belgilanmagan"}`}>
-            {(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}
-          </Field>
-          <Button type="submit" disabled={!Number(amount)}>
-            Barcha {role} uchun saqlash
-          </Button>
-        </form>
-      </Card>
-
+    <div className="flex flex-col gap-6">
       <Card className="min-w-0">
-        <CardHeader title="Amaldagi narxlar" />
-        <Table>
-          <thead>
-            <tr>
-              <Th>Lavozim</Th>
-              <Th>Turi</Th>
-              <Th right>Narx</Th>
-              <Th right>Xodimlar</Th>
-              <Th>Amal qiladi</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {PAYROLL_ROLES.map((r) => {
-              const rate = rateFor(db, r, THIS_YEAR, THIS_MONTH);
-              return (
-                <tr key={r}>
-                  <Td className="font-semibold">
-                    <span className="inline-flex items-center gap-1">
-                      {r}
-                      {rate && (
-                        <button
-                          type="button"
-                          onClick={() => setEditing(rate)}
-                          aria-label={`${r} narxini tahrirlash`}
-                          title="Tahrirlash"
-                          className="-my-1 inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-primary-soft hover:text-primary"
-                        >
-                          <Pencil size={15} aria-hidden="true" />
-                        </button>
-                      )}
-                    </span>
-                  </Td>
-                  <Td>{rate ? <Badge tone={rate.kind === "KPI" ? "primary" : "neutral"}>{rate.kind}</Badge> : "—"}</Td>
-                  <Td right className="font-semibold">
-                    {rate ? money(rate.amount) : "—"}
-                    {rate && <span className="ml-1 text-xs font-normal text-muted">{rate.kind === "KPI" ? "/ kun" : "/ oy"}</span>}
-                  </Td>
-                  <Td right>{staffCount(r)}</Td>
-                  <Td className="text-muted">{rate ? `${MONTHS[rate.fromMonth - 1]} ${rate.fromYear} dan` : "—"}</Td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </Table>
+        <CardHeader title="Xodimlar oyligi" subtitle={`Har bir xodimga alohida narx. ${without ? `${without} ta xodimga narx belgilanmagan — ular oyliklar roʻyxatida chiqmaydi.` : "Hamma xodimga narx belgilangan."}`} />
+        <div className="flex flex-wrap items-center gap-3 border-b border-border p-4">
+          <div className="min-w-0 flex-1 sm:max-w-xs">
+            <SearchInput value={q} onChange={setQ} placeholder="Xodim ismi" />
+          </div>
+          <Select aria-label="Lavozim" value={role} onChange={(e) => setRole(e.target.value)} className="sm:w-56">
+            <option value="">Barcha lavozimlar</option>
+            {roles.map((r) => (
+              <option key={r}>{r}</option>
+            ))}
+          </Select>
+        </div>
+        {shown.length ? (
+          <Table>
+            <thead>
+              <tr>
+                <Th>Xodim</Th>
+                <Th>Turi</Th>
+                <Th right>Narx</Th>
+                <Th>Qayerdan</Th>
+                <Th />
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((u) => {
+                const rate = rateFor(db, u, THIS_YEAR, THIS_MONTH);
+                const own = rate?.userId === u.id;
+                return (
+                  <tr key={u.id}>
+                    <Td>
+                      <span className="font-semibold">{u.fullName}</span>
+                      <span className="block text-xs text-muted">{u.role}</span>
+                    </Td>
+                    <Td>{rate ? <Badge tone={rate.kind === "KPI" ? "primary" : "neutral"}>{rate.kind}</Badge> : "—"}</Td>
+                    <Td right className="font-semibold">
+                      {rate ? money(rate.amount) : <span className="font-normal text-danger">belgilanmagan</span>}
+                      {rate && <span className="ml-1 text-xs font-normal text-muted">{per(rate)}</span>}
+                    </Td>
+                    <Td className="text-muted">{!rate ? "—" : own ? `Shaxsiy, ${MONTHS[rate.fromMonth - 1]} ${rate.fromYear} dan` : "Lavozim boʻyicha"}</Td>
+                    <Td right>
+                      <Button variant="secondary" onClick={() => (own ? setEditing(rate) : setSetting(u))}>
+                        <Pencil size={15} aria-hidden="true" />
+                        {own ? "Tahrirlash" : "Belgilash"}
+                      </Button>
+                    </Td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        ) : (
+          <Empty title="Xodim topilmadi" />
+        )}
       </Card>
+      <RoleRates onEdit={setEditing} />
+      {setting && <SetPersonRate key={setting.id} user={setting} onClose={() => setSetting(null)} />}
       {editing && <EditRate key={editing.id} rate={editing} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
-/** Changes or removes a role's rate, from a month the manager picks. */
+/** A first rate of a person's own, from this month on. */
+function SetPersonRate({ user, onClose }: { user: User; onClose: () => void }) {
+  const { db } = useDb();
+  const inherited = rateFor(db, user, THIS_YEAR, THIS_MONTH);
+  const [kind, setKind] = useState<SalaryRate["kind"]>("Belgilangan");
+  const [amount, setAmount] = useState("");
+  const save = () => {
+    if (!Number(amount)) return;
+    setSalaryRate({ userId: user.id, kind, amount: Number(amount) });
+    onClose();
+  };
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Oylik belgilash — ${user.fullName}`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Bekor qilish
+          </Button>
+          <Button disabled={!Number(amount)} onClick={save}>
+            Saqlash
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-4 rounded-lg bg-surface-2 px-3 py-2 text-sm">
+        {inherited ? (
+          <>
+            Hozir lavozim boʻyicha: <b className="num">{money(inherited.amount)}</b> {per(inherited)}
+          </>
+        ) : (
+          "Hozir narx belgilanmagan"
+        )}
+      </p>
+      <form
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <Field label="Turi" hint={kind === "KPI" ? "Kelgan har bir kun uchun" : "Har oy toʻliq"}>
+          {(id) => (
+            <Select id={id} value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="Belgilangan">Belgilangan (oyiga)</option>
+              <option value="KPI">KPI (kuniga)</option>
+            </Select>
+          )}
+        </Field>
+        <Field label="Narx (soʻm)">{(id) => <Input id={id} inputMode="numeric" autoFocus value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}</Field>
+      </form>
+      <p className="mt-4 text-xs text-muted">{MONTHS[THIS_MONTH - 1]} {THIS_YEAR} oyligidan boshlab shu narxda hisoblanadi, oldingi oylar oʻzgarmaydi.</p>
+    </Modal>
+  );
+}
+
+/** Rates for a whole role, used for people without a rate of their own. */
+function RoleRates({ onEdit }: { onEdit: (r: SalaryRate) => void }) {
+  const { db } = useDb();
+  const [open, setOpen] = useState(false);
+  const [role, setRole] = useState<Role>("Ustoz");
+  const current = roleRateFor(db, role, THIS_YEAR, THIS_MONTH);
+  const [kind, setKind] = useState<SalaryRate["kind"]>(current?.kind ?? "KPI");
+  const [amount, setAmount] = useState("");
+  const staffCount = (r: Role) => db.users.filter((u) => u.active && u.role === r && !db.salaryRates.some((x) => x.userId === u.id)).length;
+
+  return (
+    <Card className="min-w-0">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left">
+        <span>
+          <span className="block font-bold">Lavozim boʻyicha umumiy narx</span>
+          <span className="block text-sm text-muted">Shaxsiy narxi belgilanmagan xodimlarga qoʻllanadi</span>
+        </span>
+        <ChevronDown size={18} aria-hidden="true" className={cn("shrink-0 text-muted transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div className="grid grid-cols-1 gap-6 border-t border-border p-4 xl:grid-cols-[17rem_minmax(0,1fr)]">
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!Number(amount)) return;
+              setSalaryRate({ role, kind, amount: Number(amount) });
+              setAmount("");
+            }}
+          >
+            <Field label="Lavozim">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={role}
+                  onChange={(e) => {
+                    const r = e.target.value as Role;
+                    setRole(r);
+                    setKind(roleRateFor(db, r, THIS_YEAR, THIS_MONTH)?.kind ?? "Belgilangan");
+                  }}
+                >
+                  {PAYROLL_ROLES.map((r) => (
+                    <option key={r}>{r}</option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="Turi" hint={kind === "KPI" ? "Xodim kelgan har bir kun uchun yoziladi" : "Har oy toʻliq yoziladi"}>
+              {(id) => (
+                <Select id={id} value={kind} onChange={(e) => setKind(e.target.value as SalaryRate["kind"])}>
+                  <option value="KPI">KPI (kuniga)</option>
+                  <option value="Belgilangan">Belgilangan (oyiga)</option>
+                </Select>
+              )}
+            </Field>
+            <Field label="Narx (soʻm)" hint={`Hozirgi: ${current ? money(current.amount) : "belgilanmagan"} · ${MONTHS[THIS_MONTH - 1]} oyidan boshlab`}>
+              {(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}
+            </Field>
+            <Button type="submit" disabled={!Number(amount)}>
+              {role} uchun saqlash
+            </Button>
+          </form>
+          <Table>
+            <thead>
+              <tr>
+                <Th>Lavozim</Th>
+                <Th>Turi</Th>
+                <Th right>Narx</Th>
+                <Th right>Xodimlar</Th>
+                <Th>Amal qiladi</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {PAYROLL_ROLES.map((r) => {
+                const rate = roleRateFor(db, r, THIS_YEAR, THIS_MONTH);
+                return (
+                  <tr key={r}>
+                    <Td className="font-semibold">
+                      <span className="inline-flex items-center gap-1">
+                        {r}
+                        {rate && (
+                          <button
+                            type="button"
+                            onClick={() => onEdit(rate)}
+                            aria-label={`${r} narxini tahrirlash`}
+                            title="Tahrirlash"
+                            className="-my-1 inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-primary-soft hover:text-primary"
+                          >
+                            <Pencil size={15} aria-hidden="true" />
+                          </button>
+                        )}
+                      </span>
+                    </Td>
+                    <Td>{rate ? <Badge tone={rate.kind === "KPI" ? "primary" : "neutral"}>{rate.kind}</Badge> : "—"}</Td>
+                    <Td right className="font-semibold">
+                      {rate ? money(rate.amount) : "—"}
+                      {rate && <span className="ml-1 text-xs font-normal text-muted">{per(rate)}</span>}
+                    </Td>
+                    <Td right>{staffCount(r)}</Td>
+                    <Td className="text-muted">{rate ? `${MONTHS[rate.fromMonth - 1]} ${rate.fromYear} dan` : "—"}</Td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** Changes or removes a rate (a role's or one person's), from a month the manager picks. */
 function EditRate({ rate, onClose }: { rate: SalaryRate; onClose: () => void }) {
   const { db } = useDb();
   const start = rate.fromYear * 12 + rate.fromMonth - 1;
@@ -252,12 +395,15 @@ function EditRate({ rate, onClose }: { rate: SalaryRate; onClose: () => void }) 
   const [from, setFrom] = useState(months.at(-1)!);
   const same = kind === rate.kind && Number(amount) === rate.amount;
   // What applies again if this rate is deleted.
-  const before = db.salaryRates.filter((r) => r.role === rate.role && r.fromYear * 12 + r.fromMonth - 1 < start).at(-1);
+  const person = rate.userId ? db.users.find((u) => u.id === rate.userId) : undefined;
+  const before = rate.userId
+    ? (db.salaryRates.filter((r) => r.userId === rate.userId && r.fromYear * 12 + r.fromMonth - 1 < start).at(-1) ?? roleRateFor(db, rate.role as Role, Math.floor(start / 12), (start % 12) + 1))
+    : db.salaryRates.filter((r) => !r.userId && r.role === rate.role && r.fromYear * 12 + r.fromMonth - 1 < start).at(-1);
   return (
     <Modal
       open
       onClose={onClose}
-      title={`Narxni tahrirlash — ${rate.role}`}
+      title={`Narxni tahrirlash — ${person?.fullName ?? rate.role}`}
       footer={
         <>
           <DeleteButton
@@ -307,7 +453,7 @@ function EditRate({ rate, onClose }: { rate: SalaryRate; onClose: () => void }) 
         </Field>
       </div>
       <p className="mt-4 text-xs text-muted">
-        Oʻchirilsa, {label(start)} dan boshlab {before ? `oldingi narx amal qiladi: ${money(before.amount)} ${before.kind === "KPI" ? "/ kun" : "/ oy"}` : "bu lavozimga narx belgilanmagan boʻladi"}.
+        Oʻchirilsa, {label(start)} dan boshlab {before ? `${before.userId ? "oldingi narx" : person ? "lavozim boʻyicha narx" : "oldingi narx"} amal qiladi: ${money(before.amount)} ${per(before)}` : person ? "bu xodimga narx belgilanmagan boʻladi" : "bu lavozimga narx belgilanmagan boʻladi"}.
       </p>
     </Modal>
   );

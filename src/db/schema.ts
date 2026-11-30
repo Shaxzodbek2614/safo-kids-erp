@@ -357,6 +357,8 @@ export const cashFlows = pgTable("cash_flows", {
 export const salaryRates = pgTable("salary_rates", {
   id: id(),
   role: text("role").notNull(),
+  /** set = this one person's rate, which wins over the role's rate */
+  userId: text("user_id").references(() => users.id),
   kind: text("kind").notNull(),
   amount: money("amount"),
   fromYear: integer("from_year").notNull(),
