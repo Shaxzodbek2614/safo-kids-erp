@@ -1,5 +1,5 @@
 // Calculation rules from docs/TZ.md section 6. These become SQL views later.
-import type { Charge, Contract, ContractStatus, DB, Group, Role, SalaryRate, Session, User } from "./types";
+import type { Charge, Contract, ContractStatus, DB, Group, SalaryRate, Session, User } from "./types";
 import { recentDays, THIS_MONTH, THIS_YEAR, TODAY } from "../today";
 
 export { TODAY, THIS_MONTH, THIS_YEAR };
@@ -168,16 +168,12 @@ export function groupFill(db: DB, g: Group) {
 }
 
 // ── Salaries (TZ 6.5, 13) ────────────────────────────────────────────────
-/** The rate set for the role as a whole (no person). */
-export function roleRateFor(db: Pick<DB, "salaryRates">, role: Role, year: number, month: number): SalaryRate | null {
+/** The person's rate for a month: the latest start month up to it; of the same month, the one set last. */
+export function rateFor(db: Pick<DB, "salaryRates">, user: Pick<User, "id">, year: number, month: number): SalaryRate | null {
   const t = ym(year, month);
-  return db.salaryRates.filter((r) => !r.userId && r.role === role && ym(r.fromYear, r.fromMonth) <= t).at(-1) ?? null;
-}
-
-/** The person's own rate from its first month on; before that, or without one, their role's rate. */
-export function rateFor(db: Pick<DB, "salaryRates">, user: Pick<User, "id" | "role">, year: number, month: number): SalaryRate | null {
-  const t = ym(year, month);
-  return db.salaryRates.filter((r) => r.userId === user.id && ym(r.fromYear, r.fromMonth) <= t).at(-1) ?? roleRateFor(db, user.role, year, month);
+  let best: SalaryRate | null = null;
+  for (const r of db.salaryRates) if (r.userId === user.id && ym(r.fromYear, r.fromMonth) <= t && (!best || ym(r.fromYear, r.fromMonth) >= ym(best.fromYear, best.fromMonth))) best = r;
+  return best;
 }
 
 export function salaryRows(db: DB, year: number, month: number, branchIds: string[]) {

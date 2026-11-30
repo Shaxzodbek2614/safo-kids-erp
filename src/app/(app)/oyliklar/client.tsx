@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { addSalaryPayment, deleteSalaryPayment, deleteSalaryRate, setSalaryBonus, setSalaryRate, updateSalaryPayment, updateSalaryRate, useDb } from "@/lib/data/store";
 import { canSetSalaryRates } from "@/lib/data/permissions";
-import { branchScope, lookups, rateFor, roleRateFor, salaryRows, seesAllBranches, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
+import { branchScope, lookups, rateFor, salaryRows, seesAllBranches, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
 import { CASH_LABEL, type CashType, type Role, type SalaryAssignment, type SalaryPayment, type SalaryRate, type User } from "@/lib/data/types";
 import { MONTHS, cn, date, money } from "@/lib/format";
 import { Avatar, Badge, Button, Card, CardHeader, Empty, Field, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Tabs, Td, Textarea, Th } from "@/components/ui";
@@ -135,7 +135,7 @@ export default function SalaryPage() {
 
 const per = (r: SalaryRate) => (r.kind === "KPI" ? "/ kun" : "/ oy");
 
-/** Each person's pay; people without their own rate are paid by their role's rate. */
+/** Each person's pay, set one by one. */
 function Rates() {
   const { db, session } = useDb();
   const scope = branchScope(db, session);
@@ -153,7 +153,7 @@ function Rates() {
   return (
     <div className="flex flex-col gap-6">
       <Card className="min-w-0">
-        <CardHeader title="Xodimlar oyligi" subtitle={`Har bir xodimga alohida narx. ${without ? `${without} ta xodimga narx belgilanmagan — ular oyliklar roʻyxatida chiqmaydi.` : "Hamma xodimga narx belgilangan."}`} />
+        <CardHeader title="Xodimlar oyligi" subtitle={`${without ? `${without} ta xodimga narx belgilanmagan — ular oyliklar roʻyxatida chiqmaydi.` : "Hamma xodimga narx belgilangan."}`} />
         <div className="flex flex-wrap items-center gap-3 border-b border-border p-4">
           <div className="min-w-0 flex-1 sm:max-w-xs">
             <SearchInput value={q} onChange={setQ} placeholder="Xodim ismi" />
@@ -172,14 +172,13 @@ function Rates() {
                 <Th>Xodim</Th>
                 <Th>Turi</Th>
                 <Th right>Narx</Th>
-                <Th>Qayerdan</Th>
+                <Th>Amal qiladi</Th>
                 <Th />
               </tr>
             </thead>
             <tbody>
               {shown.map((u) => {
                 const rate = rateFor(db, u, THIS_YEAR, THIS_MONTH);
-                const own = rate?.userId === u.id;
                 return (
                   <tr key={u.id}>
                     <Td>
@@ -191,11 +190,11 @@ function Rates() {
                       {rate ? money(rate.amount) : <span className="font-normal text-danger">belgilanmagan</span>}
                       {rate && <span className="ml-1 text-xs font-normal text-muted">{per(rate)}</span>}
                     </Td>
-                    <Td className="text-muted">{!rate ? "—" : own ? `Shaxsiy, ${MONTHS[rate.fromMonth - 1]} ${rate.fromYear} dan` : "Lavozim boʻyicha"}</Td>
+                    <Td className="text-muted">{rate ? `${MONTHS[rate.fromMonth - 1]} ${rate.fromYear} dan` : "—"}</Td>
                     <Td right>
-                      <Button variant="secondary" onClick={() => (own ? setEditing(rate) : setSetting(u))}>
+                      <Button variant="secondary" onClick={() => (rate ? setEditing(rate) : setSetting(u))}>
                         <Pencil size={15} aria-hidden="true" />
-                        {own ? "Tahrirlash" : "Belgilash"}
+                        {rate ? "Tahrirlash" : "Belgilash"}
                       </Button>
                     </Td>
                   </tr>
@@ -207,7 +206,6 @@ function Rates() {
           <Empty title="Xodim topilmadi" />
         )}
       </Card>
-      <RoleRates onEdit={setEditing} />
       {setting && <SetPersonRate key={setting.id} user={setting} onClose={() => setSetting(null)} />}
       {editing && <EditRate key={editing.id} rate={editing} onClose={() => setEditing(null)} />}
     </div>
@@ -216,8 +214,6 @@ function Rates() {
 
 /** A first rate of a person's own, from this month on. */
 function SetPersonRate({ user, onClose }: { user: User; onClose: () => void }) {
-  const { db } = useDb();
-  const inherited = rateFor(db, user, THIS_YEAR, THIS_MONTH);
   const [kind, setKind] = useState<SalaryRate["kind"]>("Belgilangan");
   const [amount, setAmount] = useState("");
   const save = () => {
@@ -241,15 +237,7 @@ function SetPersonRate({ user, onClose }: { user: User; onClose: () => void }) {
         </>
       }
     >
-      <p className="mb-4 rounded-lg bg-surface-2 px-3 py-2 text-sm">
-        {inherited ? (
-          <>
-            Hozir lavozim boʻyicha: <b className="num">{money(inherited.amount)}</b> {per(inherited)}
-          </>
-        ) : (
-          "Hozir narx belgilanmagan"
-        )}
-      </p>
+      <p className="mb-4 text-sm text-muted">{user.role}</p>
       <form
         className="grid grid-cols-1 gap-4 sm:grid-cols-2"
         onSubmit={(e) => {
@@ -272,118 +260,7 @@ function SetPersonRate({ user, onClose }: { user: User; onClose: () => void }) {
   );
 }
 
-/** Rates for a whole role, used for people without a rate of their own. */
-function RoleRates({ onEdit }: { onEdit: (r: SalaryRate) => void }) {
-  const { db } = useDb();
-  const [open, setOpen] = useState(false);
-  const [role, setRole] = useState<Role>("Ustoz");
-  const current = roleRateFor(db, role, THIS_YEAR, THIS_MONTH);
-  const [kind, setKind] = useState<SalaryRate["kind"]>(current?.kind ?? "KPI");
-  const [amount, setAmount] = useState("");
-  const staffCount = (r: Role) => db.users.filter((u) => u.active && u.role === r && !db.salaryRates.some((x) => x.userId === u.id)).length;
-
-  return (
-    <Card className="min-w-0">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left">
-        <span>
-          <span className="block font-bold">Lavozim boʻyicha umumiy narx</span>
-          <span className="block text-sm text-muted">Shaxsiy narxi belgilanmagan xodimlarga qoʻllanadi</span>
-        </span>
-        <ChevronDown size={18} aria-hidden="true" className={cn("shrink-0 text-muted transition-transform", open && "rotate-180")} />
-      </button>
-      {open && (
-        <div className="grid grid-cols-1 gap-6 border-t border-border p-4 xl:grid-cols-[17rem_minmax(0,1fr)]">
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!Number(amount)) return;
-              setSalaryRate({ role, kind, amount: Number(amount) });
-              setAmount("");
-            }}
-          >
-            <Field label="Lavozim">
-              {(id) => (
-                <Select
-                  id={id}
-                  value={role}
-                  onChange={(e) => {
-                    const r = e.target.value as Role;
-                    setRole(r);
-                    setKind(roleRateFor(db, r, THIS_YEAR, THIS_MONTH)?.kind ?? "Belgilangan");
-                  }}
-                >
-                  {PAYROLL_ROLES.map((r) => (
-                    <option key={r}>{r}</option>
-                  ))}
-                </Select>
-              )}
-            </Field>
-            <Field label="Turi" hint={kind === "KPI" ? "Xodim kelgan har bir kun uchun yoziladi" : "Har oy toʻliq yoziladi"}>
-              {(id) => (
-                <Select id={id} value={kind} onChange={(e) => setKind(e.target.value as SalaryRate["kind"])}>
-                  <option value="KPI">KPI (kuniga)</option>
-                  <option value="Belgilangan">Belgilangan (oyiga)</option>
-                </Select>
-              )}
-            </Field>
-            <Field label="Narx (soʻm)" hint={`Hozirgi: ${current ? money(current.amount) : "belgilanmagan"} · ${MONTHS[THIS_MONTH - 1]} oyidan boshlab`}>
-              {(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}
-            </Field>
-            <Button type="submit" disabled={!Number(amount)}>
-              {role} uchun saqlash
-            </Button>
-          </form>
-          <Table>
-            <thead>
-              <tr>
-                <Th>Lavozim</Th>
-                <Th>Turi</Th>
-                <Th right>Narx</Th>
-                <Th right>Xodimlar</Th>
-                <Th>Amal qiladi</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {PAYROLL_ROLES.map((r) => {
-                const rate = roleRateFor(db, r, THIS_YEAR, THIS_MONTH);
-                return (
-                  <tr key={r}>
-                    <Td className="font-semibold">
-                      <span className="inline-flex items-center gap-1">
-                        {r}
-                        {rate && (
-                          <button
-                            type="button"
-                            onClick={() => onEdit(rate)}
-                            aria-label={`${r} narxini tahrirlash`}
-                            title="Tahrirlash"
-                            className="-my-1 inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-primary-soft hover:text-primary"
-                          >
-                            <Pencil size={15} aria-hidden="true" />
-                          </button>
-                        )}
-                      </span>
-                    </Td>
-                    <Td>{rate ? <Badge tone={rate.kind === "KPI" ? "primary" : "neutral"}>{rate.kind}</Badge> : "—"}</Td>
-                    <Td right className="font-semibold">
-                      {rate ? money(rate.amount) : "—"}
-                      {rate && <span className="ml-1 text-xs font-normal text-muted">{per(rate)}</span>}
-                    </Td>
-                    <Td right>{staffCount(r)}</Td>
-                    <Td className="text-muted">{rate ? `${MONTHS[rate.fromMonth - 1]} ${rate.fromYear} dan` : "—"}</Td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </Table>
-        </div>
-      )}
-    </Card>
-  );
-}
-
-/** Changes or removes a rate (a role's or one person's), from a month the manager picks. */
+/** Changes or removes a person's rate, from a month the manager picks. */
 function EditRate({ rate, onClose }: { rate: SalaryRate; onClose: () => void }) {
   const { db } = useDb();
   const start = rate.fromYear * 12 + rate.fromMonth - 1;
@@ -395,10 +272,9 @@ function EditRate({ rate, onClose }: { rate: SalaryRate; onClose: () => void }) 
   const [from, setFrom] = useState(months.at(-1)!);
   const same = kind === rate.kind && Number(amount) === rate.amount;
   // What applies again if this rate is deleted.
-  const person = rate.userId ? db.users.find((u) => u.id === rate.userId) : undefined;
-  const before = rate.userId
-    ? (db.salaryRates.filter((r) => r.userId === rate.userId && r.fromYear * 12 + r.fromMonth - 1 < start).at(-1) ?? roleRateFor(db, rate.role as Role, Math.floor(start / 12), (start % 12) + 1))
-    : db.salaryRates.filter((r) => !r.userId && r.role === rate.role && r.fromYear * 12 + r.fromMonth - 1 < start).at(-1);
+  const person = db.users.find((u) => u.id === rate.userId);
+  // What applies again if this rate is deleted: the person's rate for the month before.
+  const before = start % 12 ? rateFor(db, { id: rate.userId }, Math.floor(start / 12), start % 12) : rateFor(db, { id: rate.userId }, Math.floor(start / 12) - 1, 12);
   return (
     <Modal
       open
@@ -453,7 +329,7 @@ function EditRate({ rate, onClose }: { rate: SalaryRate; onClose: () => void }) 
         </Field>
       </div>
       <p className="mt-4 text-xs text-muted">
-        Oʻchirilsa, {label(start)} dan boshlab {before ? `${before.userId ? "oldingi narx" : person ? "lavozim boʻyicha narx" : "oldingi narx"} amal qiladi: ${money(before.amount)} ${per(before)}` : person ? "bu xodimga narx belgilanmagan boʻladi" : "bu lavozimga narx belgilanmagan boʻladi"}.
+        Oʻchirilsa, {label(start)} dan boshlab {before ? `oldingi narx amal qiladi: ${money(before.amount)} ${per(before)}` : "bu xodimga narx belgilanmagan boʻladi va u oyliklar roʻyxatida chiqmaydi"}.
       </p>
     </Modal>
   );

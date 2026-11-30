@@ -306,12 +306,12 @@ export interface SalaryAssignment {
   createdBy?: ID | null;
 }
 
-/** Set by Bosh menejer per person, or per role for people without their own.
- *  KPI = sum per attended day, Belgilangan = sum per month. */
+/** Set per person by Bosh menejer. KPI = sum per attended day, Belgilangan = sum per month. */
 export interface SalaryRate {
   id: ID;
+  /** the person's role when it was set */
   role: string;
-  userId: ID | null;
+  userId: ID;
   kind: string;
   amount: number;
   fromYear: number;

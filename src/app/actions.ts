@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db, schema as s } from "@/db";
 import { canEditPayments, canMarkStaff, canSeeExternalFlow, canSeeInternalFlow, canSetSalaryRates, paymentCashTypes } from "@/lib/data/permissions";
@@ -397,38 +397,33 @@ export async function setSalaryBonus(assignmentId: string, bonus: number, commen
   });
 }
 
-/** A rate from this month on: for one person when `userId` is given, else for the whole role. */
-export async function setSalaryRate(p: { role?: string; userId?: string; kind: string; amount: number }) {
+/** A person's first rate, from this month on. */
+export async function setSalaryRate(p: { userId: string; kind: string; amount: number }) {
   return act(async (u) => {
     if (!canSetSalaryRates(u.role)) deny();
     if (p.kind !== "KPI" && p.kind !== "Belgilangan") deny();
-    let role = p.role ?? "";
-    if (p.userId) {
-      const [who] = await db.select({ role: s.users.role, active: s.users.active }).from(s.users).where(eq(s.users.id, p.userId));
-      if (!who?.active) deny("Xodim topilmadi");
-      role = who.role;
-    } else if (!(ROLES as string[]).includes(role)) deny();
+    const [who] = await db.select({ role: s.users.role, active: s.users.active }).from(s.users).where(eq(s.users.id, p.userId));
+    if (!who?.active) deny("Xodim topilmadi");
     const { year, month } = period(todayIso());
-    const row = { id: newId(), role, userId: p.userId ?? null, kind: p.kind, amount: money(p.amount), fromYear: year, fromMonth: month, createdBy: u.id };
+    const row = { id: newId(), role: who.role, userId: p.userId, kind: p.kind, amount: money(p.amount), fromYear: year, fromMonth: month, createdBy: u.id };
     await db.insert(s.salaryRates).values(row);
     await log("salary_rates", row.id, "insert", null, row, u);
   });
 }
 
-/** Rates of the same owner: one person's, or the role's own (not its people's). */
-const sameOwner = (r: { role: string; userId: string | null }) => (r.userId ? eq(s.salaryRates.userId, r.userId) : and(eq(s.salaryRates.role, r.role), isNull(s.salaryRates.userId)));
+const sameOwner = (r: { userId: string }) => eq(s.salaryRates.userId, r.userId);
 
-/** The rate in force for its owner; an older, replaced one is never edited. */
+/** The person's rate in force; an older, replaced one is never edited. */
 async function liveRate(id: string) {
   const [r] = await db.select().from(s.salaryRates).where(eq(s.salaryRates.id, id));
   if (!r) deny("Narx topilmadi");
-  const [last] = await db.select({ id: s.salaryRates.id }).from(s.salaryRates).where(sameOwner(r)).orderBy(desc(s.salaryRates.createdAt)).limit(1);
+  const [last] = await db.select({ id: s.salaryRates.id }).from(s.salaryRates).where(sameOwner(r)).orderBy(desc(s.salaryRates.fromYear), desc(s.salaryRates.fromMonth), desc(s.salaryRates.createdAt)).limit(1);
   if (last?.id !== id) deny("Bu narx allaqachon yangilangan, sahifani yangilang");
   return r;
 }
 
 /**
- * Changes a rate (a role's or one person's) from the chosen month on. The rate's own first month corrects it in
+ * Changes a person's rate from the chosen month on. The rate's own first month corrects it in
  * place; a later month adds a new rate, so months already worked keep the old one.
  */
 export async function updateSalaryRate(id: string, p: { kind: string; amount: number; fromYear: number; fromMonth: number }) {
@@ -452,7 +447,7 @@ export async function updateSalaryRate(id: string, p: { kind: string; amount: nu
   });
 }
 
-/** Removes a rate, with the replaced entries of the same month; the earlier rate (for a person: their role's) applies again. */
+/** Removes a person's rate, with the replaced entries of the same month; their earlier rate, if any, applies again. */
 export async function deleteSalaryRate(id: string) {
   return act(async (u) => {
     if (!canSetSalaryRates(u.role)) deny();

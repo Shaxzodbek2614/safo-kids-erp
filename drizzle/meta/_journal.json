@@ -29,6 +29,13 @@
       "when": 1796040111447,
       "tag": "0003_salary_rate_user",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796050335294,
+      "tag": "0004_salary_rates_per_person",
+      "breakpoints": true
     }
   ]
 }

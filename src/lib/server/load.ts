@@ -168,8 +168,8 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
     db.select().from(s.salaryRates).orderBy(s.salaryRates.createdAt),
   ]);
 
-  // Office staff see everyone's pay; others only the role rates and their own.
-  const rates = isOffice(user) ? allRates : allRates.filter((r) => !r.userId || r.userId === user.id);
+  // Office staff see everyone's pay; others only their own.
+  const rates = isOffice(user) ? allRates : allRates.filter((r) => r.userId === user.id);
 
   const data: DB = {
     branches,
