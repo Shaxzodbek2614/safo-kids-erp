@@ -117,7 +117,7 @@ export default function SalaryPage() {
                       {money(r.balance)}
                     </Td>
                     <Td className="text-right">
-                      <Button size="sm" variant="secondary" disabled={r.balance <= 0 && !seesAllBranches(session)} onClick={() => setPaying(r)}>
+                      <Button size="sm" variant="secondary" onClick={() => setPaying(r)}>
                         Berish
                       </Button>
                     </Td>
@@ -543,16 +543,15 @@ function PaySalary({ row, onClose }: { row: Row; onClose: () => void }) {
   const canBonus = seesAllBranches(session);
   const [bonus, setBonus] = useState("");
   const [bonusReason, setBonusReason] = useState("");
-  const [amount, setAmount] = useState(String(Math.max(row.balance, 0)));
-  const [amountTouched, setAmountTouched] = useState(false);
+  // For now the cashier types the exact sum handed over; the KPI balance is only shown as a guide.
+  const [amount, setAmount] = useState("");
   const [cashType, setCashType] = useState<CashType>("Cash");
   const [accountId, setAccountId] = useState("");
   const [comment, setComment] = useState("");
   const accounts = db.accounts.filter((a) => a.cashType === cashType);
   const account = accounts.find((a) => a.id === accountId) ?? accounts[0];
   const extra = Number(bonus) || 0;
-  // Until the amount is typed by hand, it follows the balance plus the bonus.
-  const pay = amountTouched ? amount : String(Math.max(row.balance + extra, 0));
+  const pay = amount;
   return (
     <Modal
       open
@@ -580,7 +579,7 @@ function PaySalary({ row, onClose }: { row: Row; onClose: () => void }) {
               onClose();
             }}
           >
-            {Number(pay) ? "Berildi" : "Bonusni yozish"}
+            {Number(pay) ? `${money(Number(pay))} soʻm berildi` : "Bonusni yozish"}
           </Button>
         </>
       }
@@ -603,18 +602,8 @@ function PaySalary({ row, onClose }: { row: Row; onClose: () => void }) {
             )}
           </div>
         )}
-        <Field label="Beriladigan summa (soʻm)" className="sm:col-span-2" hint={canBonus ? "Bonusni hozir bermasangiz, 0 qoldiring — u oylik balansiga yoziladi" : undefined}>
-          {(id) => (
-            <Input
-              id={id}
-              inputMode="numeric"
-              value={pay}
-              onChange={(e) => {
-                setAmountTouched(true);
-                setAmount(e.target.value.replace(/\D/g, ""));
-              }}
-            />
-          )}
+        <Field label="Beriladigan summa (soʻm)" className="sm:col-span-2" hint={canBonus ? "Qoʻlga berilgan aniq summani yozing. Bonusni hozir bermasangiz, boʻsh qoldiring — u oylik balansiga yoziladi" : "Qoʻlga berilgan aniq summani yozing"}>
+          {(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} placeholder="Masalan, 2 500 000" autoFocus />}
         </Field>
         <Field label="Pul shakli">
           {(id) => (
