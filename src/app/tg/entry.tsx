@@ -3,6 +3,7 @@
 import Script from "next/script";
 import { useState } from "react";
 import { telegramSignIn } from "@/app/actions";
+import { keepTelegramOpen, TG_FLAG } from "@/components/telegram-keep-open";
 
 interface TelegramWebApp {
   initData: string;
@@ -18,7 +19,10 @@ export function TelegramEntry() {
     // Opened in an ordinary browser: there is nothing signed by Telegram, use the password page.
     if (!app?.initData) return window.location.replace("/login");
     app.ready();
-    app.expand();
+    keepTelegramOpen();
+    try {
+      sessionStorage.setItem(TG_FLAG, "1");
+    } catch {}
     const res = await telegramSignIn(app.initData).catch(() => ({ ok: false, error: "Server bilan aloqa boʻlmadi. Qayta urinib koʻring." }));
     if (res.ok) window.location.replace("/");
     else setError(res.error ?? "Kirib boʻlmadi");

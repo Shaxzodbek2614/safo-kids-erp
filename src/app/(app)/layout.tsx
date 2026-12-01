@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/shell/app-shell";
+import { TelegramKeepOpen } from "@/components/telegram-keep-open";
 import { requireUser } from "@/lib/server/session";
 import { db, schema } from "@/db";
 
@@ -8,6 +9,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <AppShell user={user} branches={branches}>
       {children}
+      <TelegramKeepOpen />
     </AppShell>
   );
 }
