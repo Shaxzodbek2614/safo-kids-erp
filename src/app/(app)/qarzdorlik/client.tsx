@@ -5,7 +5,7 @@ import { BadgePercent, MessageSquare, Phone } from "lucide-react";
 import { addDebtComment, useDb } from "@/lib/data/store";
 import { paymentCashTypes } from "@/lib/data/permissions";
 import { branchScope, contractStatus, financeIndex, groupLabel, lookups, studentName, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
-import { MONTHS, date, money, phone } from "@/lib/format";
+import { MONTHS, cn, date, money, phone } from "@/lib/format";
 import { Badge, Button, Card, Empty, LinkButton, Modal, PageHeader, SearchInput, Table, Tabs, Td, Textarea, Th } from "@/components/ui";
 import type { Contract } from "@/lib/data/types";
 import { ExcelButton } from "@/components/excel-button";
@@ -16,7 +16,7 @@ export default function DebtsPage() {
   const scope = branchScope(db, session);
   const L = lookups(db);
   const fin = financeIndex(db);
-  const [tab, setTab] = useState<"month" | "total" | "months">("month");
+  const [tab, setTab] = useState<"month" | "total" | "months" | "plus">("month");
   const [ym, setYm] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [discountId, setDiscountId] = useState<string | null>(null);
@@ -40,12 +40,15 @@ export default function DebtsPage() {
   const monthDebt = new Map(owed.filter((d) => `${d.year}-${d.month}` === pickedYm).map((d) => [d.contractId, d.final - d.paid]));
 
   const value = (id: string) => (tab === "month" ? fin.get(id)?.monthDebt ?? 0 : tab === "months" ? monthDebt.get(id) ?? 0 : fin.get(id)?.debt ?? 0);
+  // "+" tab: children who paid more than charged so far, shown as positive amounts.
+  const plus = tab === "plus";
+  const shown = (id: string) => (plus ? -value(id) : value(id));
   const debtors = db.contracts
     .filter((c) => scope.includes(c.branchId) && value(c.id) !== 0);
   const rows = debtors
-    .filter((c) => value(c.id) > 0)
+    .filter((c) => shown(c.id) > 0)
     .filter((c) => !q || `${studentName(L, c.studentId)} ${c.fatherName}`.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => value(b.id) - value(a.id));
+    .sort((a, b) => shown(b.id) - shown(a.id));
 
   return (
     <>
@@ -57,11 +60,21 @@ export default function DebtsPage() {
           .map((b) => {
             // Net of overpayments, the same total AppSheet shows.
             const list = debtors.filter((c) => c.branchId === b.id);
+            const over = list.filter((c) => value(c.id) < 0);
             return (
               <Card key={b.id} className="p-5">
                 <p className="text-[13px] font-semibold text-muted">{b.name}</p>
-                <p className="num mt-2 text-xl font-extrabold text-danger sm:text-2xl">{money(list.reduce((s, c) => s + value(c.id), 0))}</p>
-                <p className="mt-1 text-[13px] text-muted">{list.filter((c) => value(c.id) > 0).length} ta qarzdor</p>
+                {plus ? (
+                  <>
+                    <p className="num mt-2 text-xl font-extrabold text-success sm:text-2xl">+{money(over.reduce((s, c) => s - value(c.id), 0))}</p>
+                    <p className="mt-1 text-[13px] text-muted">{over.length} ta bola oldindan toʻlagan</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="num mt-2 text-xl font-extrabold text-danger sm:text-2xl">{money(list.reduce((s, c) => s + value(c.id), 0))}</p>
+                    <p className="mt-1 text-[13px] text-muted">{list.filter((c) => value(c.id) > 0).length} ta qarzdor</p>
+                  </>
+                )}
               </Card>
             );
           })}
@@ -76,6 +89,7 @@ export default function DebtsPage() {
               { value: "month", label: `Shu oy (${MONTHS[THIS_MONTH - 1]})` },
               { value: "total", label: "Umumiy qarz" },
               { value: "months", label: "Oylar boʻyicha" },
+              { value: "plus", label: "Ortiqcha toʻlov (+)" },
             ]}
           />
           <SearchInput value={q} onChange={setQ} placeholder="Bola yoki ota-ona ismi" />
@@ -106,7 +120,7 @@ export default function DebtsPage() {
           </div>
         )}
         {rows.length === 0 ? (
-          <Empty title="Qarzdor yoʻq" />
+          <Empty title={plus ? "Ortiqcha toʻlagan bola yoʻq" : "Qarzdor yoʻq"} />
         ) : (
           <Table>
             <thead>
@@ -114,7 +128,7 @@ export default function DebtsPage() {
                 <Th>Tarbiyalanuvchi</Th>
                 <Th>Guruh</Th>
                 <Th right>Oylik narx</Th>
-                <Th right>{tab === "month" ? "Shu oy qarzi" : tab === "months" ? "Shu oy uchun qarz" : "Jami qarz"}</Th>
+                <Th right>{tab === "month" ? "Shu oy qarzi" : tab === "months" ? "Shu oy uchun qarz" : plus ? "Ortiqcha toʻlov" : "Jami qarz"}</Th>
                 <Th>Ota-ona</Th>
                 <Th />
               </tr>
@@ -144,8 +158,8 @@ export default function DebtsPage() {
                   </Td>
                   <Td className="max-w-44 truncate">{groupLabel(L, c.groupId)}</Td>
                   <Td right>{money(fin.get(c.id)?.monthlyPrice ?? 0)}</Td>
-                  <Td right className="font-bold text-danger">
-                    {money(value(c.id))}
+                  <Td right className={cn("font-bold", plus ? "text-success" : "text-danger")}>
+                    {plus ? `+${money(shown(c.id))}` : money(value(c.id))}
                     {tab === "total" && (fin.get(c.id)?.debt ?? 0) > (fin.get(c.id)?.monthlyPrice ?? 0) && (
                       <Badge tone="danger" className="ml-2">
                         1 oydan koʻp

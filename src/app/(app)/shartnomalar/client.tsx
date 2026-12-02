@@ -34,7 +34,7 @@ export default function ContractsPage() {
   const scope = branchScope(db, session);
   const L = lookups(db);
   const fin = financeIndex(db);
-  const [tab, setTab] = useState<ContractStatus | "all" | "debt">("Faol");
+  const [tab, setTab] = useState<ContractStatus | "all" | "debt" | "plus">("Faol");
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [teacherId, setTeacherId] = useState("");
@@ -57,7 +57,7 @@ export default function ContractsPage() {
 
   const all = db.contracts.filter((c) => scope.includes(c.branchId) && (!groupFilter || (c.groupId !== null && groupFilter.includes(c.groupId))));
   const count = (s: ContractStatus) => all.filter((c) => contractStatus(c) === s).length;
-  const byTab = (c: Contract) => (tab === "all" ? true : tab === "debt" ? (fin.get(c.id)?.debt ?? 0) > 0 : contractStatus(c) === tab);
+  const byTab = (c: Contract) => (tab === "all" ? true : tab === "debt" ? (fin.get(c.id)?.debt ?? 0) > 0 : tab === "plus" ? (fin.get(c.id)?.debt ?? 0) < 0 : contractStatus(c) === tab);
   const rows = all
     .filter(byTab)
     .filter((c) => !q || `${studentName(L, c.studentId)} ${c.number} ${c.fatherName} ${c.fatherPhone}`.toLowerCase().includes(q.toLowerCase()))
@@ -81,12 +81,15 @@ export default function ContractsPage() {
           setTab(v);
           // The end-date column exists only on Nofaol.
           if (v !== "Nofaol" && sort.key === "end") setSort({ key: "start", desc: true });
+          // Biggest overpayment first.
+          if (v === "plus") setSort({ key: "debt", desc: false });
         }}
         items={[
           { value: "Faol", label: "Faol", count: count("Faol") },
           { value: "Rejada", label: "Rejada", count: count("Rejada") },
           { value: "Nofaol", label: "Nofaol", count: count("Nofaol") },
           { value: "debt", label: "Qarzdorlar", count: all.filter((c) => (fin.get(c.id)?.debt ?? 0) > 0).length },
+          { value: "plus", label: "Ortiqcha toʻlov (+)", count: all.filter((c) => (fin.get(c.id)?.debt ?? 0) < 0).length },
           { value: "all", label: "Hammasi", count: all.length },
         ]}
       />
@@ -178,7 +181,7 @@ export default function ContractsPage() {
                 <Th>Ota-ona</Th>
                 <Th right>Oylik narx</Th>
                 <SortTh label="Toʻlangan" k="paid" sort={sort} onSort={onSort} right />
-                <SortTh label="Qarz" k="debt" sort={sort} onSort={onSort} right />
+                <SortTh label={tab === "plus" ? "Ortiqcha (+)" : "Qarz"} k="debt" sort={sort} onSort={onSort} right />
               </tr>
             </thead>
             <tbody>
@@ -218,8 +221,8 @@ export default function ContractsPage() {
                     </Td>
                     <Td right>{money(f?.monthlyPrice ?? 0)}</Td>
                     <Td right>{money(f?.paid ?? 0)}</Td>
-                    <Td right className={(f?.debt ?? 0) > 0 ? "font-bold text-danger" : "text-muted"}>
-                      {money(f?.debt ?? 0)}
+                    <Td right className={(f?.debt ?? 0) > 0 ? "font-bold text-danger" : (f?.debt ?? 0) < 0 ? "font-bold text-success" : "text-muted"}>
+                      {(f?.debt ?? 0) < 0 ? `+${money(-(f?.debt ?? 0))}` : money(f?.debt ?? 0)}
                     </Td>
                   </tr>
                 );

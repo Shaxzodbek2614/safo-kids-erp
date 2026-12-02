@@ -71,7 +71,11 @@ export default function ContractPage() {
         <Stat label="Oylik narx" value={money(f.monthlyPrice)} hint={f.discount ? `Chegirma: ${money(f.discount)}` : "Chegirmasiz"} />
         <Stat label="Hisoblangan" value={money(f.final)} hint={`${rows.length} oy`} />
         <Stat label="Toʻlangan" value={money(f.paid)} hint={`${pays.length} ta toʻlov`} />
-        <Stat label="Qarz" value={<span className={f.debt > 0 ? "text-danger" : "text-success"}>{money(f.debt)}</span>} hint={f.debt > 0 ? "Toʻlanmagan" : "Qarzi yoʻq"} />
+        {f.debt < 0 ? (
+          <Stat label="Ortiqcha toʻlov" value={<span className="text-success">+{money(-f.debt)}</span>} hint="Oldindan toʻlangan" />
+        ) : (
+          <Stat label="Qarz" value={<span className={f.debt > 0 ? "text-danger" : "text-success"}>{money(f.debt)}</span>} hint={f.debt > 0 ? "Toʻlanmagan" : "Qarzi yoʻq"} />
+        )}
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
