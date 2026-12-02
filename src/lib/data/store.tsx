@@ -138,6 +138,12 @@ export const setLessonDays = (branchId: string, year: number, month: number, day
 export const requestTelegramTest = () => run(api.requestTelegramTest());
 export const setTelegramReport = (value: TelegramReport) => run(api.setTelegramReport(value));
 
+export async function uploadContractCertificate(contractId: string, file: File): Promise<FileRef | undefined> {
+  const form = new FormData();
+  form.set("file", file);
+  return run(api.uploadContractCertificate(contractId, form));
+}
+
 export async function uploadLeadCertificate(leadId: string, file: File): Promise<FileRef | undefined> {
   const form = new FormData();
   form.set("file", file);

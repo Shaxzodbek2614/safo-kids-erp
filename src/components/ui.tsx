@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { cn, initials } from "@/lib/format";
 import type { FileRef } from "@/lib/data/types";
@@ -169,11 +169,25 @@ export function Avatar({ name, className }: { name: string; className?: string }
 }
 
 export function CertificatePreview({ file }: { file: FileRef }) {
+  // Files of the old AppSheet system are listed but not all copied to the server.
+  const [missing, setMissing] = useState(false);
+  const img = useRef<HTMLImageElement>(null);
+  // A server-rendered image can fail before React listens for its error.
+  useEffect(() => {
+    if (img.current?.complete && img.current.naturalWidth === 0) setMissing(true);
+  }, []);
+  if (missing)
+    return (
+      <div className="rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-sm">
+        <p className="font-semibold">Rasm serverda yoʻq</p>
+        <p className="mt-0.5 text-xs text-muted">Eski tizimdan faqat fayl nomi koʻchgan ({file.name}). Metrikani qayta yuklang.</p>
+      </div>
+    );
   return (
     <a href={file.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-border hover:border-primary">
       {file.isImage ? (
         // eslint-disable-next-line @next/next/no-img-element -- local object URL, nothing to optimise
-        <img src={file.url} alt={file.name} className="max-h-64 w-full bg-surface-2 object-contain" />
+        <img ref={img} src={file.url} alt={file.name} onError={() => setMissing(true)} className="max-h-64 w-full bg-surface-2 object-contain" />
       ) : (
         <span className="block px-4 py-6 text-center text-sm font-semibold text-primary">PDF faylni ochish</span>
       )}

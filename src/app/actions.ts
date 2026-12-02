@@ -587,20 +587,39 @@ export async function addDebtComment(contractId: string, text: string) {
 
 const UPLOADS = path.resolve(process.env.UPLOAD_DIR ?? "./uploads");
 
+/** Keeps an uploaded birth certificate (image or PDF, up to 10 MB) under `folder`. */
+async function saveCertificate(form: FormData, folder: string): Promise<FileRef> {
+  const file = form.get("file");
+  if (!(file instanceof File) || file.size === 0) deny("Fayl tanlanmagan");
+  const f = file as File;
+  if (f.size > 10 * 1024 * 1024) deny("Fayl 10 MB dan oshmasligi kerak");
+  const ext = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "application/pdf": ".pdf" }[f.type];
+  if (!ext) deny("Faqat rasm yoki PDF yuklash mumkin");
+  const rel = `${folder}/${newId()}${ext}`;
+  await mkdir(path.dirname(path.join(UPLOADS, rel)), { recursive: true });
+  await writeFile(path.join(UPLOADS, rel), Buffer.from(await f.arrayBuffer()));
+  return { name: f.name, url: `/files/${rel}`, isImage: f.type.startsWith("image/") };
+}
+
 export async function uploadLeadCertificate(leadId: string, form: FormData) {
   return act(async (u): Promise<FileRef> => {
     await ownLead(u, leadId);
-    const file = form.get("file");
-    if (!(file instanceof File) || file.size === 0) deny("Fayl tanlanmagan");
-    const f = file as File;
-    if (f.size > 10 * 1024 * 1024) deny("Fayl 10 MB dan oshmasligi kerak");
-    const ext = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "application/pdf": ".pdf" }[f.type];
-    if (!ext) deny("Faqat rasm yoki PDF yuklash mumkin");
-    const rel = `Leads_Images/${newId()}${ext}`;
-    await mkdir(path.dirname(path.join(UPLOADS, rel)), { recursive: true });
-    await writeFile(path.join(UPLOADS, rel), Buffer.from(await f.arrayBuffer()));
-    const ref: FileRef = { name: f.name, url: `/files/${rel}`, isImage: f.type.startsWith("image/") };
+    const ref = await saveCertificate(form, "Leads_Images");
     await db.update(s.leads).set({ certificate: ref, updatedBy: u.id }).where(eq(s.leads.id, leadId));
+    return ref;
+  });
+}
+
+/** Adds or replaces a contract's birth certificate. */
+export async function uploadContractCertificate(contractId: string, form: FormData) {
+  return act(async (u): Promise<FileRef> => {
+    if (!isOffice(u.role)) deny();
+    const [c] = await db.select({ branchId: s.contracts.branchId, certificate: s.contracts.certificate }).from(s.contracts).where(eq(s.contracts.id, contractId));
+    if (!c) deny("Shartnoma topilmadi");
+    await inScope(u, c.branchId);
+    const ref = await saveCertificate(form, "Contracts_Images");
+    await db.update(s.contracts).set({ certificate: ref, hasCertificate: true, updatedBy: u.id }).where(eq(s.contracts.id, contractId));
+    await log("contracts", contractId, "certificate", { certificate: c.certificate }, { certificate: ref }, u);
     return ref;
   });
 }

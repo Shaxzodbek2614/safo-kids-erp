@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, BadgePercent, Pencil, Phone, Plus, Printer } from "lucide-react";
-import { useDb } from "@/lib/data/store";
+import { uploadContractCertificate, useDb } from "@/lib/data/store";
 import { paymentCashTypes } from "@/lib/data/permissions";
 import { awaitsNonCash, chargeRows, contractStatus, financeIndex, groupLabel, lookups, studentName } from "@/lib/data/calc";
 import { CASH_LABEL } from "@/lib/data/types";
@@ -22,6 +22,7 @@ export default function ContractPage() {
   const [editing, setEditing] = useState(false);
   const [editingPerson, setEditingPerson] = useState(false);
   const [discounts, setDiscounts] = useState(false);
+  const [uploading, setUploading] = useState(false);
   if (!c) return <Empty title="Shartnoma topilmadi" />;
 
   const f = financeIndex(db).get(c.id) ?? { base: 0, discount: 0, final: 0, paid: 0, debt: 0, monthDebt: 0, monthlyPrice: 0 };
@@ -253,12 +254,27 @@ export default function ContractPage() {
             <dt className="text-muted">Guvohnoma</dt>
             <dd>{c.hasCertificate ? <Badge tone="success">Yuklangan</Badge> : <Badge tone="warning">Yoʻq</Badge>}</dd>
           </dl>
-          {c.certificate && (
-            <div className="border-t border-border p-5">
-              <p className="mb-2 text-sm font-bold">Tugʻilganlik guvohnomasi</p>
-              <CertificatePreview file={c.certificate} />
-            </div>
-          )}
+          <div className="flex flex-col gap-3 border-t border-border p-5">
+            <p className="text-sm font-bold">Tugʻilganlik guvohnomasi (metrika)</p>
+            {c.certificate && <CertificatePreview key={c.certificate.url} file={c.certificate} />}
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="text-muted">{uploading ? "Yuklanmoqda…" : c.certificate ? "Boshqa faylga almashtirish" : "Rasm yoki PDF yuklang"}</span>
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                disabled={uploading}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  setUploading(true);
+                  await uploadContractCertificate(c.id, file);
+                  setUploading(false);
+                }}
+                className="text-sm file:mr-3 file:h-9 file:rounded-lg file:border file:border-border-strong file:bg-surface file:px-3 file:text-sm file:font-semibold"
+              />
+            </label>
+          </div>
           <div className="flex flex-col gap-2 border-t border-border p-5">
             {[
               [c.fatherName, "ota", c.fatherPhone],
