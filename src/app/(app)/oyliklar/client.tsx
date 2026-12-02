@@ -216,9 +216,10 @@ function Rates() {
 function SetPersonRate({ user, onClose }: { user: User; onClose: () => void }) {
   const [kind, setKind] = useState<SalaryRate["kind"]>("Belgilangan");
   const [amount, setAmount] = useState("");
+  const [from, setFrom] = useState(NOW);
   const save = () => {
     if (!Number(amount)) return;
-    setSalaryRate({ userId: user.id, kind, amount: Number(amount) });
+    setSalaryRate({ userId: user.id, kind, amount: Number(amount), ...monthOf(from) });
     onClose();
   };
   return (
@@ -254,9 +255,45 @@ function SetPersonRate({ user, onClose }: { user: User; onClose: () => void }) {
           )}
         </Field>
         <Field label="Narx (soʻm)">{(id) => <Input id={id} inputMode="numeric" autoFocus value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}</Field>
+        <FromMonth userId={user.id} value={from} onChange={setFrom} />
       </form>
-      <p className="mt-4 text-xs text-muted">{MONTHS[THIS_MONTH - 1]} {THIS_YEAR} oyligidan boshlab shu narxda hisoblanadi, oldingi oylar oʻzgarmaydi.</p>
     </Modal>
+  );
+}
+
+/** Months a rate can start from: this one and the eleven before it. Counted as year * 12 + month - 1. */
+const NOW = THIS_YEAR * 12 + THIS_MONTH - 1;
+const RATE_MONTHS = Array.from({ length: 12 }, (_, i) => NOW - i);
+const monthLabel = (t: number) => `${MONTHS[t % 12]} ${Math.floor(t / 12)}`;
+const monthOf = (t: number) => ({ fromYear: Math.floor(t / 12), fromMonth: (t % 12) + 1 });
+
+/** The month a rate starts from, with what choosing it changes for this person. */
+function FromMonth({ userId, value, onChange, self }: { userId: string; value: number; onChange: (t: number) => void; self?: string }) {
+  const { db } = useDb();
+  const at = (y: number, m: number) => y * 12 + m - 1;
+  // Months brought over from AppSheet keep their own amounts.
+  const imported = [...new Set(db.salaryAssignments.filter((a) => a.userId === userId && a.fixed !== null && at(a.year, a.month) >= value).map((a) => at(a.year, a.month)))].sort((a, b) => a - b);
+  const replaced = db.salaryRates.filter((r) => r.id !== self && r.userId === userId && at(r.fromYear, r.fromMonth) >= value);
+  return (
+    <Field label="Qaysi oydan" className="sm:col-span-2" hint={`${monthLabel(value)} va undan keyingi oyliklar shu narxda hisoblanadi, oldingi oylar oʻzgarmaydi`}>
+      {(id) => (
+        <>
+          <Select id={id} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+            {RATE_MONTHS.map((t) => (
+              <option key={t} value={t}>
+                {monthLabel(t)}
+              </option>
+            ))}
+          </Select>
+          {(imported.length > 0 || replaced.length > 0) && (
+            <ul className="mt-2 flex list-disc flex-col gap-1 rounded-lg bg-warning-soft px-3 py-2 pl-7 text-xs text-warning">
+              {replaced.length > 0 && <li>Shu oydan keyin kiritilgan narx{replaced.length > 1 ? "lar" : ""} ({replaced.map((r) => `${money(r.amount)} ${per(r)}, ${MONTHS[r.fromMonth - 1]} dan`).join("; ")}) oʻrniga shu narx yoziladi.</li>}
+              {imported.length > 0 && <li>{imported.map(monthLabel).join(", ")} oyligi AppSheetʼdan koʻchirilgan, u oylarga narx taʼsir qilmaydi.</li>}
+            </ul>
+          )}
+        </>
+      )}
+    </Field>
   );
 }
 
@@ -264,14 +301,11 @@ function SetPersonRate({ user, onClose }: { user: User; onClose: () => void }) {
 function EditRate({ rate, onClose }: { rate: SalaryRate; onClose: () => void }) {
   const { db } = useDb();
   const start = rate.fromYear * 12 + rate.fromMonth - 1;
-  const now = THIS_YEAR * 12 + THIS_MONTH - 1;
-  const months = Array.from({ length: Math.max(now - start, 0) + 1 }, (_, i) => start + i);
-  const label = (t: number) => `${MONTHS[t % 12]} ${Math.floor(t / 12)}`;
+  const label = monthLabel;
   const [kind, setKind] = useState(rate.kind);
   const [amount, setAmount] = useState(String(rate.amount));
-  const [from, setFrom] = useState(months.at(-1)!);
-  const same = kind === rate.kind && Number(amount) === rate.amount;
-  // What applies again if this rate is deleted.
+  const [from, setFrom] = useState(Math.min(start, NOW));
+  const same = kind === rate.kind && Number(amount) === rate.amount && from === start;
   const person = db.users.find((u) => u.id === rate.userId);
   // What applies again if this rate is deleted: the person's rate for the month before.
   const before = start % 12 ? rateFor(db, { id: rate.userId }, Math.floor(start / 12), start % 12) : rateFor(db, { id: rate.userId }, Math.floor(start / 12) - 1, 12);
@@ -294,7 +328,7 @@ function EditRate({ rate, onClose }: { rate: SalaryRate; onClose: () => void }) 
           <Button
             disabled={!Number(amount) || same}
             onClick={() => {
-              updateSalaryRate(rate.id, { kind, amount: Number(amount), fromYear: Math.floor(from / 12), fromMonth: (from % 12) + 1 });
+              updateSalaryRate(rate.id, { kind, amount: Number(amount), ...monthOf(from) });
               onClose();
             }}
           >
@@ -316,17 +350,7 @@ function EditRate({ rate, onClose }: { rate: SalaryRate; onClose: () => void }) 
           )}
         </Field>
         <Field label="Narx (soʻm)">{(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}</Field>
-        <Field label="Qaysi oydan" className="sm:col-span-2" hint={`${label(from)} va undan keyingi oyliklar yangi narxda hisoblanadi${from > start ? ", oldingi oylar oʻzgarmaydi" : ""}`}>
-          {(id) => (
-            <Select id={id} value={from} onChange={(e) => setFrom(Number(e.target.value))}>
-              {months.map((t) => (
-                <option key={t} value={t}>
-                  {label(t)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
+        <FromMonth userId={rate.userId} self={rate.id} value={from} onChange={setFrom} />
       </div>
       <p className="mt-4 text-xs text-muted">
         Oʻchirilsa, {label(start)} dan boshlab {before ? `oldingi narx amal qiladi: ${money(before.amount)} ${per(before)}` : "bu xodimga narx belgilanmagan boʻladi va u oyliklar roʻyxatida chiqmaydi"}.

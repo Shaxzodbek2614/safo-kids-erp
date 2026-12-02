@@ -397,17 +397,37 @@ export async function setSalaryBonus(assignmentId: string, bonus: number, commen
   });
 }
 
-/** A person's first rate, from this month on. */
-export async function setSalaryRate(p: { userId: string; kind: string; amount: number }) {
+/**
+ * From the chosen month on, the person is paid at this rate: any rate of theirs starting
+ * that month or later gives way to it, earlier months keep what they had. Months up to
+ * a year back can be chosen, never a future one.
+ */
+async function payFrom(u: SessionUser, userId: string, role: string, p: { kind: string; amount: number; fromYear: number; fromMonth: number }) {
+  if (p.kind !== "KPI" && p.kind !== "Belgilangan") deny();
+  const values = { kind: p.kind, amount: money(p.amount), fromYear: whole(p.fromYear, 2020, 2100, "Yil"), fromMonth: whole(p.fromMonth, 1, 12, "Oy") };
+  const now = period(todayIso());
+  const from = values.fromYear * 12 + values.fromMonth;
+  const cur = now.year * 12 + now.month;
+  if (from > cur || from < cur - 11) deny("Oy notoʻgʻri");
+  await db.transaction(async (tx) => {
+    const gone = await tx
+      .delete(s.salaryRates)
+      .where(and(eq(s.salaryRates.userId, userId), sql`${s.salaryRates.fromYear} * 12 + ${s.salaryRates.fromMonth} >= ${from}`))
+      .returning();
+    const row = { id: newId(), role, userId, ...values, createdBy: u.id };
+    await tx.insert(s.salaryRates).values(row);
+    for (const x of gone) await tx.insert(s.auditLog).values({ tableName: "salary_rates", rowId: x.id, action: "replace", before: x, after: { by: row.id }, userId: u.id });
+    await tx.insert(s.auditLog).values({ tableName: "salary_rates", rowId: row.id, action: "insert", before: null, after: row, userId: u.id });
+  });
+}
+
+/** A person's first rate. */
+export async function setSalaryRate(p: { userId: string; kind: string; amount: number; fromYear: number; fromMonth: number }) {
   return act(async (u) => {
     if (!canSetSalaryRates(u.role)) deny();
-    if (p.kind !== "KPI" && p.kind !== "Belgilangan") deny();
     const [who] = await db.select({ role: s.users.role, active: s.users.active }).from(s.users).where(eq(s.users.id, p.userId));
     if (!who?.active) deny("Xodim topilmadi");
-    const { year, month } = period(todayIso());
-    const row = { id: newId(), role: who.role, userId: p.userId, kind: p.kind, amount: money(p.amount), fromYear: year, fromMonth: month, createdBy: u.id };
-    await db.insert(s.salaryRates).values(row);
-    await log("salary_rates", row.id, "insert", null, row, u);
+    await payFrom(u, p.userId, who.role, p);
   });
 }
 
@@ -422,28 +442,12 @@ async function liveRate(id: string) {
   return r;
 }
 
-/**
- * Changes a person's rate from the chosen month on. The rate's own first month corrects it in
- * place; a later month adds a new rate, so months already worked keep the old one.
- */
+/** Changes a person's rate in force, from the month the manager picks (earlier or later than its own). */
 export async function updateSalaryRate(id: string, p: { kind: string; amount: number; fromYear: number; fromMonth: number }) {
   return act(async (u) => {
     if (!canSetSalaryRates(u.role)) deny();
-    if (p.kind !== "KPI" && p.kind !== "Belgilangan") deny();
     const old = await liveRate(id);
-    const values = { kind: p.kind, amount: money(p.amount), fromYear: whole(p.fromYear, 2020, 2100, "Yil"), fromMonth: whole(p.fromMonth, 1, 12, "Oy") };
-    const now = period(todayIso());
-    const at = (y: number, m: number) => y * 12 + m;
-    const from = at(values.fromYear, values.fromMonth);
-    if (from < at(old.fromYear, old.fromMonth) || from > Math.max(at(now.year, now.month), at(old.fromYear, old.fromMonth))) deny("Oy notoʻgʻri");
-    if (from === at(old.fromYear, old.fromMonth)) {
-      await db.update(s.salaryRates).set({ kind: values.kind, amount: values.amount }).where(eq(s.salaryRates.id, id));
-      await log("salary_rates", id, "update", old, values, u);
-    } else {
-      const row = { id: newId(), role: old.role, userId: old.userId, ...values, createdBy: u.id };
-      await db.insert(s.salaryRates).values(row);
-      await log("salary_rates", row.id, "insert", null, row, u);
-    }
+    await payFrom(u, old.userId, old.role, p);
   });
 }
 
