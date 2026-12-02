@@ -1,6 +1,7 @@
 // Background jobs for the server (docker-compose `worker`).
 import { createMonthlyCharges } from "../src/lib/server/charges";
 import { backupTick, telegramBackupEnabled } from "../src/lib/server/backup-telegram";
+import { sendLeadNews } from "../src/lib/server/lead-news";
 import { announceBot, pollUpdates, telegramEnabled, telegramTick } from "../src/lib/server/telegram";
 
 const fmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -33,6 +34,7 @@ async function telegram() {
         announced = true;
       }
       await pollUpdates();
+      await sendLeadNews();
       if (Date.now() - last > 15_000) {
         last = Date.now();
         await telegramTick();

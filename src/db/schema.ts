@@ -473,6 +473,22 @@ export const grades = pgTable(
 );
 
 // ── Change history for money records (TZ section 8) ──────────────────────
+/** Lead news for the managers' Telegram: written with the change, sent and stamped by the worker. */
+export const leadEvents = pgTable("lead_events", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  leadId: text("lead_id")
+    .notNull()
+    .references(() => leads.id, { onDelete: "cascade" }),
+  /** new | status | contract */
+  kind: text("kind").notNull(),
+  fromStatus: text("from_status"),
+  toStatus: text("to_status"),
+  contractId: text("contract_id"),
+  createdBy: text("created_by"),
+  createdAt: at("created_at").notNull().defaultNow(),
+  sentAt: at("sent_at"),
+});
+
 export const auditLog = pgTable(
   "audit_log",
   {

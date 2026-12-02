@@ -475,9 +475,11 @@ export async function addLead(l: { branchId: string; firstName: string; lastName
     if (l.motherPhone && !/^\d{9}$/.test(l.motherPhone)) deny("Onasining telefoni 9 ta raqam boʻlishi kerak");
     if (!LEAD_STATUSES.slice(0, 4).includes(l.status as LeadStatus)) deny();
     const studentId = newId();
+    const leadId = newId();
     await db.transaction(async (tx) => {
       await tx.insert(s.students).values({ id: studentId, branchId: l.branchId, firstName: l.firstName.trim(), lastName: l.lastName.trim(), gender: l.gender, createdBy: u.id });
-      await tx.insert(s.leads).values({ id: newId(), studentId, branchId: l.branchId, sourceId: l.sourceId, status: l.status, address: l.address, ageGroup: l.ageGroup, fatherName: l.fatherName, motherName: l.motherName, fatherPhone: l.fatherPhone, motherPhone: l.motherPhone, createdBy: u.id });
+      await tx.insert(s.leads).values({ id: leadId, studentId, branchId: l.branchId, sourceId: l.sourceId, status: l.status, address: l.address, ageGroup: l.ageGroup, fatherName: l.fatherName, motherName: l.motherName, fatherPhone: l.fatherPhone, motherPhone: l.motherPhone, createdBy: u.id });
+      await tx.insert(s.leadEvents).values({ leadId, kind: "new", toStatus: l.status, createdBy: u.id });
     });
   });
 }
@@ -557,7 +559,10 @@ export async function setLeadStatus(id: string, status: string, groupId?: string
       const [c] = await db.select({ id: s.contracts.id }).from(s.contracts).where(eq(s.contracts.studentId, l.studentId));
       if (!c) deny("Avval tugʻilganlik guvohnomasini yuklang");
     }
-    await db.update(s.leads).set({ status, ...(groupId !== undefined ? { groupId } : {}), updatedBy: u.id }).where(eq(s.leads.id, id));
+    await db.transaction(async (tx) => {
+      await tx.update(s.leads).set({ status, ...(groupId !== undefined ? { groupId } : {}), updatedBy: u.id }).where(eq(s.leads.id, id));
+      if (status !== l.status) await tx.insert(s.leadEvents).values({ leadId: id, kind: "status", fromStatus: l.status, toStatus: status, createdBy: u.id });
+    });
   });
 }
 
@@ -616,6 +621,7 @@ export async function createContractFromLead(leadId: string) {
       const [price] = await tx.select().from(s.coursePrices).where(and(eq(s.coursePrices.branchId, l.branchId), eq(s.coursePrices.year, year), eq(s.coursePrices.month, month)));
       if (price) await tx.insert(s.charges).values({ id: newId(), contractId: id, branchId: l.branchId, year, month, basePrice: price.price, createdBy: u.id });
       await tx.update(s.leads).set({ status: LEAD_STATUSES[4], updatedBy: u.id }).where(eq(s.leads.id, leadId));
+      await tx.insert(s.leadEvents).values({ leadId, kind: "contract", fromStatus: l.status, toStatus: LEAD_STATUSES[4], contractId: id, createdBy: u.id });
     });
     return id;
   });

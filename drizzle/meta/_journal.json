@@ -36,6 +36,13 @@
       "when": 1796050335294,
       "tag": "0004_salary_rates_per_person",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796194328988,
+      "tag": "0005_lead_events",
+      "breakpoints": true
     }
   ]
 }
