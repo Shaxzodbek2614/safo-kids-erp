@@ -87,3 +87,28 @@ body {
   background: var(--border-strong);
   border-radius: 8px;
 }
+
+/*
+ * Telegram Mini App (class set by TelegramKeepOpen). On iPhone, Telegram closes the app when the page itself
+ * is pulled down at its top, even with vertical swipes turned off. So the page never scrolls there:
+ * the shell scrolls inside a fixed box and its overscroll stays inside it.
+ */
+html.tg-app,
+html.tg-app body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html.tg-app #app-scroll {
+  position: fixed;
+  inset: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  /* Stretch would cap the columns at the box height and the sticky header would scroll away with them. */
+  align-items: flex-start;
+}
+html.tg-app #app-scroll > * {
+  min-height: 100%;
+}

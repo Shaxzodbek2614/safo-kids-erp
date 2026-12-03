@@ -70,7 +70,7 @@ export function AppShell({ user, branches, children }: { user: SessionUserLite; 
   const session = { role: user.role, branchId };
 
   return (
-    <div className="flex min-h-screen">
+    <div id="app-scroll" className="flex min-h-screen">
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col gap-6 border-r border-border bg-surface pt-5 lg:flex">
         <Logo />
