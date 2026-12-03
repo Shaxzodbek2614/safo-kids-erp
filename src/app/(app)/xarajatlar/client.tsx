@@ -13,7 +13,7 @@ export default function ExpensesPage() {
   const { db, session } = useDb();
   const scope = branchScope(db, session);
   const L = lookups(db);
-  const [month, setMonth] = useState(THIS_MONTH - 1);
+  const [month, setMonth] = useState(THIS_MONTH);
   const [categoryId, setCategoryId] = useState("");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
