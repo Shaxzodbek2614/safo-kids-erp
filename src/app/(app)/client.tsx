@@ -67,7 +67,7 @@ export default function DashboardPage() {
         <Stat
           label={`${MONTHS[THIS_MONTH - 1]} tushumi`}
           value={moneyShort(thisMonth.income)}
-          hint={`Oʻtgan oy: ${moneyShort(lastMonth.income)}`}
+          hint={`${thisMonth.daily ? `Shundan kunlik: ${moneyShort(thisMonth.daily)} · ` : ""}Oʻtgan oy: ${moneyShort(lastMonth.income)}`}
           tone="success"
           icon={<TrendingUp size={18} aria-hidden="true" />}
         />

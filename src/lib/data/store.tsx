@@ -90,6 +90,10 @@ export const addPayment = (p: Parameters<typeof api.addPayment>[0]) => run(api.a
 export const updatePayment = (id: string, p: Parameters<typeof api.updatePayment>[1]) => run(api.updatePayment(id, p));
 export const deletePayment = (id: string) => run(api.deletePayment(id));
 export const confirmPayment = (id: string, what: "discount" | "noncash") => run(api.confirmPayment(id, what));
+export const addDailyPayment = (p: Parameters<typeof api.addDailyPayment>[0]) => run(api.addDailyPayment(p));
+export const updateDailyPayment = (id: string, p: Parameters<typeof api.updateDailyPayment>[1]) => run(api.updateDailyPayment(id, p));
+export const deleteDailyPayment = (id: string) => run(api.deleteDailyPayment(id));
+export const confirmDailyPayment = (id: string) => run(api.confirmDailyPayment(id));
 export const confirmChargeDiscount = (id: string) => run(api.confirmChargeDiscount(id));
 export const addTransfer = (t: Parameters<typeof api.addTransfer>[0]) => run(api.addTransfer(t));
 export const confirmTransfer = (id: string) => run(api.confirmTransfer(id));

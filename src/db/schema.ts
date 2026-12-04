@@ -18,6 +18,8 @@ export const branches = pgTable("branches", {
   id: id(),
   name: text("name").notNull().unique(),
   accountId: text("account_id"),
+  /** Separate cash box for children who come and pay by the day; their money never goes into the branch box. */
+  dailyAccountId: text("daily_account_id"),
   status: text("status").notNull().default("Faol"),
 });
 
@@ -280,6 +282,30 @@ export const payments = pgTable(
     ...audit,
   },
   (t) => [index("payments_contract").on(t.contractId), index("payments_period").on(t.year, t.month), index("payments_account").on(t.accountId)],
+);
+
+/** Children who come for a day, without a contract, and pay for that day. Not part of debts, charges or KPI. */
+export const dailyPayments = pgTable(
+  "daily_payments",
+  {
+    id: id(),
+    branchId: text("branch_id")
+      .notNull()
+      .references(() => branches.id),
+    date: date("date", { mode: "string" }).notNull(),
+    year: integer("year").notNull(),
+    month: integer("month").notNull(),
+    amount: money("amount"),
+    cashType: text("cash_type").notNull(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => accounts.id),
+    nonCashStatus: text("non_cash_status"),
+    nonCashConfirmedBy: text("non_cash_confirmed_by"),
+    comment: text("comment"),
+    ...audit,
+  },
+  (t) => [index("daily_payments_period").on(t.year, t.month), index("daily_payments_account").on(t.accountId)],
 );
 
 export const transfers = pgTable(

@@ -180,6 +180,85 @@ export async function confirmPayment(id: string, what: "discount" | "noncash") {
   });
 }
 
+// ── Day visitors ──────────────────────────────────────────────────────────
+/** Cash goes to the branch's own daily box, never the branch box; card to the card account the user runs. */
+async function dailyAccount(u: SessionUser, branchId: string, cashType: string) {
+  const accounts = await db.select().from(s.accounts);
+  if (!paymentCashTypes(u.role, u.id, accounts).includes(cashType as never)) deny("Bu pul shaklini kiritish huquqi sizda yoʻq");
+  if (cashType === "Cash") {
+    const [b] = await db.select().from(s.branches).where(eq(s.branches.id, branchId));
+    const acc = accounts.find((a) => a.id === b?.dailyAccountId);
+    if (!acc) deny("Filialning kunlik kassasi belgilanmagan (Sozlamalar → Filiallar)");
+    if (!acc!.responsibles.includes(u.id)) deny("Bu kunlik kassaga masʼul emassiz");
+    return acc!;
+  }
+  if (cashType !== "Card") deny("Pul shakli notoʻgʻri");
+  return accounts.find((a) => a.cashType === "Card" && a.responsibles.includes(u.id)) ?? deny("Karta hisobiga masʼul emassiz");
+}
+
+export async function addDailyPayment(p: { branchId: string; date: string | null; amount: number; cashType: string; comment: string | null }) {
+  return act(async (u) => {
+    await inScope(u, p.branchId);
+    const acc = await dailyAccount(u, p.branchId, p.cashType);
+    const date = paymentDay(u, p.date);
+    const row = {
+      id: newId(),
+      branchId: p.branchId,
+      date,
+      ...period(date),
+      amount: money(p.amount),
+      cashType: acc.cashType,
+      accountId: acc.id,
+      nonCashStatus: acc.cashType === "Cash" ? null : "Tasdiqlashga",
+      comment: clean(p.comment),
+      createdBy: u.id,
+    };
+    await db.insert(s.dailyPayments).values(row);
+    await log("daily_payments", row.id, "insert", null, row, u);
+  });
+}
+
+export async function updateDailyPayment(id: string, p: { date: string; amount: number; cashType: string; comment: string | null }) {
+  return act(async (u) => {
+    if (!canEditPayments(u.role)) deny();
+    const [before] = await db.select().from(s.dailyPayments).where(eq(s.dailyPayments.id, id));
+    if (!before) deny("Toʻlov topilmadi");
+    await inScope(u, before.branchId);
+    if (p.date > todayIso()) deny("Kelajak sana kiritib boʻlmaydi");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date)) deny("Sana notoʻgʻri");
+    const acc = p.cashType === before.cashType ? { id: before.accountId, cashType: before.cashType } : await dailyAccount(u, before.branchId, p.cashType);
+    // Turned into card it waits for confirmation again; turned into cash it needs none.
+    const kind = p.cashType === before.cashType ? {} : { nonCashStatus: acc.cashType === "Cash" ? null : "Tasdiqlashga", nonCashConfirmedBy: null };
+    const after = { date: p.date, ...period(p.date), amount: money(p.amount), cashType: acc.cashType, accountId: acc.id, ...kind, comment: clean(p.comment), updatedAt: sql`now()` as never, updatedBy: u.id };
+    await db.update(s.dailyPayments).set(after).where(eq(s.dailyPayments.id, id));
+    await log("daily_payments", id, "update", before, p, u);
+  });
+}
+
+export async function deleteDailyPayment(id: string) {
+  return act(async (u) => {
+    if (!canEditPayments(u.role)) deny();
+    const [before] = await db.select().from(s.dailyPayments).where(eq(s.dailyPayments.id, id));
+    if (!before) deny("Toʻlov topilmadi");
+    await inScope(u, before.branchId);
+    await db.delete(s.dailyPayments).where(eq(s.dailyPayments.id, id));
+    await log("daily_payments", id, "delete", before, null, u);
+  });
+}
+
+/** The same rule as a contract payment made by card. */
+export async function confirmDailyPayment(id: string) {
+  return act(async (u) => {
+    const [p] = await db.select().from(s.dailyPayments).where(eq(s.dailyPayments.id, id));
+    if (!p) deny("Toʻlov topilmadi");
+    await inScope(u, p.branchId);
+    if (!(u.role === "Admin" || (u.role === "Bosh menejer" && daysSince(p.createdAt) <= 30))) deny("Tasdiqlash muddati oʻtgan yoki ruxsat yoʻq");
+    if (p.cashType === "Cash") deny("Naqd toʻlov tasdiqlanmaydi");
+    await db.update(s.dailyPayments).set({ nonCashStatus: "Tasdiqlandi", nonCashConfirmedBy: u.fullName }).where(eq(s.dailyPayments.id, id));
+    await log("daily_payments", id, "confirm-noncash", null, null, u);
+  });
+}
+
 export async function confirmChargeDiscount(id: string) {
   return act(async (u) => {
     if (u.role !== "Admin" && u.role !== "Bosh menejer") deny();
@@ -863,12 +942,14 @@ async function settingsWrite<T>(table: string, id: string | null, fn: (id: strin
 }
 const isUnique = (e: unknown) => (e as { code?: string })?.code === "23505";
 
-export async function saveBranch(p: { id: string | null; name: string; accountId: string | null; status: string }) {
+export async function saveBranch(p: { id: string | null; name: string; accountId: string | null; dailyAccountId?: string | null; status: string }) {
   return act(async (u) => {
     if (!seesAll(u)) deny();
     const name = clean(p.name) ?? deny("Nomi kerak");
-    const values = { name, accountId: p.accountId || null, status: status(p.status) };
+    const values = { name, accountId: p.accountId || null, ...(p.dailyAccountId !== undefined ? { dailyAccountId: p.dailyAccountId || null } : {}), status: status(p.status) };
     if (values.accountId && !(await db.select({ id: s.accounts.id }).from(s.accounts).where(eq(s.accounts.id, values.accountId))).length) deny("Hisob topilmadi");
+    if (values.dailyAccountId && !(await db.select({ id: s.accounts.id }).from(s.accounts).where(eq(s.accounts.id, values.dailyAccountId))).length) deny("Kunlik kassa topilmadi");
+    if (values.dailyAccountId && values.dailyAccountId === values.accountId) deny("Kunlik kassa filial kassasidan alohida boʻlishi kerak");
     await settingsWrite("branches", p.id, async (id) => {
       try {
         if (p.id) await db.update(s.branches).set(values).where(eq(s.branches.id, id));

@@ -627,6 +627,7 @@ function EditForm({ edit, onClose }: { edit: Edit; onClose: () => void }) {
     name: r?.name ?? "",
     status: r?.status ?? "Faol",
     accountId: r?.accountId ?? "",
+    dailyAccountId: r?.dailyAccountId ?? "",
     branchId: r?.branchId ?? db.branches[0]?.id ?? "",
     capacity: r?.capacity !== undefined ? String(r.capacity) : "",
     teacherId: r?.teacherId ?? "",
@@ -648,7 +649,7 @@ function EditForm({ edit, onClose }: { edit: Edit; onClose: () => void }) {
 
   const save = () => {
     const name = f.name.trim();
-    if (edit.kind === "branch") saveBranch({ id, name, accountId: f.accountId || null, status: f.status });
+    if (edit.kind === "branch") saveBranch({ id, name, accountId: f.accountId || null, dailyAccountId: f.dailyAccountId || null, status: f.status });
     if (edit.kind === "room") saveRoom({ id, branchId: f.branchId, name, capacity: Number(f.capacity), status: f.status });
     if (edit.kind === "group") saveGroup({ id, branchId: f.branchId, name, number: (edit.row as Group | null)?.number ?? 0, teacherId: f.teacherId || null, supporterId: f.supporterId || null, roomId: f.roomId || null, status: f.status });
     if (edit.kind === "source") saveLeadSource({ id, name });
@@ -710,6 +711,20 @@ function EditForm({ edit, onClose }: { edit: Edit; onClose: () => void }) {
                   <option value="">—</option>
                   {db.accounts
                     .filter((a) => a.cashType === "Cash")
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="Kunlik kassasi" hint="Kunlik kelgan bolalarning naqd puli shu yerga tushadi">
+              {(fid) => (
+                <Select id={fid} value={f.dailyAccountId} onChange={set("dailyAccountId")}>
+                  <option value="">—</option>
+                  {db.accounts
+                    .filter((a) => a.cashType === "Cash" && a.id !== f.accountId)
                     .map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.name}

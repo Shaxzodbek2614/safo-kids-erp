@@ -6,13 +6,31 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { addPayment, contractCharges, deletePayment, updatePayment, useDb } from "@/lib/data/store";
 import { canEditPayments, paymentCashTypes } from "@/lib/data/permissions";
-import { awaitsNonCash, branchScope, contractStatus, financeIndex, lookups, seesAllBranches, studentName, THIS_MONTH, THIS_YEAR, TODAY } from "@/lib/data/calc";
+import { awaitsNonCash, branchScope, contractStatus, dailyAccountIds, financeIndex, lookups, seesAllBranches, studentName, THIS_MONTH, THIS_YEAR, TODAY } from "@/lib/data/calc";
 import { CASH_LABEL, type CashType, type Payment } from "@/lib/data/types";
 import { MONTHS, date, money, weekdayLong } from "@/lib/format";
-import { Badge, Button, Card, Field, IconButton, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Td, Textarea, Th } from "@/components/ui";
+import { Badge, Button, Card, Field, IconButton, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Tabs, Td, Textarea, Th } from "@/components/ui";
+import { DailyPayments } from "./daily";
 import { ExcelButton } from "@/components/excel-button";
 
-export default function PaymentsPage({ month }: { month: number }) {
+export default function Payments({ month }: { month: number }) {
+  const daily = useSearchParams().get("tur") === "kunlik";
+  const router = useRouter();
+  const tabs = (
+    <Tabs
+      className="mb-6"
+      value={daily ? "daily" : "contract"}
+      onChange={(v) => router.replace(`/tolovlar?oy=${month}${v === "daily" ? "&tur=kunlik" : ""}`, { scroll: false })}
+      items={[
+        { value: "contract", label: "Oylik toʻlovlar" },
+        { value: "daily", label: "Kunlik toʻlovlar" },
+      ]}
+    />
+  );
+  return daily ? <DailyPayments month={month} tabs={tabs} /> : <PaymentsPage month={month} tabs={tabs} />;
+}
+
+function PaymentsPage({ month, tabs }: { month: number; tabs: React.ReactNode }) {
   const sp = Object.fromEntries(useSearchParams());
   const { db, session } = useDb();
   const scope = branchScope(db, session);
@@ -60,6 +78,7 @@ export default function PaymentsPage({ month }: { month: number }) {
           </>
         }
       />
+      {tabs}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Stat label={`${MONTHS[month - 1]} jami`} value={money(sum(inMonth))} hint={`${inMonth.length} ta toʻlov`} />
@@ -224,7 +243,8 @@ function EditPayment({ payment, onClose }: { payment: Payment; onClose: () => vo
   const [accountId, setAccountId] = useState(payment.accountId);
   const [comment, setComment] = useState(payment.comment ?? "");
   const [forYm, setForYm] = useState(`${payment.year}-${payment.month}`);
-  const accounts = db.accounts.filter((a) => a.cashType === cashType);
+  const daily = dailyAccountIds(db);
+  const accounts = db.accounts.filter((a) => a.cashType === cashType && !daily.has(a.id));
   const account = accounts.find((a) => a.id === accountId) ?? accounts[0];
   return (
     <Modal
@@ -350,7 +370,8 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
   const chosen = forYm ?? (firstDebt ? `${firstDebt.year}-${firstDebt.month}` : `${THIS_YEAR}-${THIS_MONTH}`);
   const [forYear, forMonth] = chosen.split("-").map(Number);
   const debtMonths = owed.filter((l) => l.left > 0 && l.ym <= nowYm);
-  const myAccounts = db.accounts.filter((a) => a.cashType === cashType && a.responsibles.includes(session.userId));
+  const daily = dailyAccountIds(db);
+  const myAccounts = db.accounts.filter((a) => a.cashType === cashType && a.responsibles.includes(session.userId) && !daily.has(a.id));
   const [accountId, setAccountId] = useState("");
   const account = myAccounts.find((a) => a.id === accountId) ?? myAccounts[0];
   const maxDiscount = db.discountTypes.find((d) => d.id === discountType)?.maxAmount ?? 0;

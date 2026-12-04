@@ -36,6 +36,8 @@ export interface Branch {
   id: ID;
   name: string;
   accountId: ID | null;
+  /** The branch's separate cash box for day visitors. */
+  dailyAccountId: ID | null;
   status: string;
 }
 
@@ -232,6 +234,22 @@ export interface Payment {
   createdAt: string;
 }
 
+/** A child who came for a day without a contract and paid for that day. */
+export interface DailyPayment {
+  id: ID;
+  branchId: ID;
+  date: string;
+  year: number;
+  month: number;
+  amount: number;
+  cashType: string;
+  accountId: ID;
+  nonCashStatus: string | null;
+  comment: string | null;
+  createdBy: ID | null;
+  createdAt: string;
+}
+
 export interface DiscountType {
   id: ID;
   name: string;
@@ -399,6 +417,7 @@ export interface DB {
   contracts: Contract[];
   charges: Charge[];
   payments: Payment[];
+  dailyPayments: DailyPayment[];
   accounts: Account[];
   accountBalances: Record<string, number>;
   discountTypes: DiscountType[];

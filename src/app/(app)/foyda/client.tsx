@@ -62,7 +62,7 @@ export default function ProfitPage() {
       {branches.length < db.branches.length && <p className="mb-4 rounded-lg bg-info-soft px-3 py-2 text-[13px] text-info">Filial tanlanmasdan kiritilgan xarajatlar faqat barcha filiallar tanlanganda hisobga olinadi.</p>}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Toʻlovlar" value={money(p.income)} tone="success" />
+        <Stat label="Tushum" value={money(p.income)} tone="success" hint={`Oylik toʻlovlar ${money(p.fromContracts)} · kunlik ${money(p.daily)}`} />
         <Stat label="Xarajatlar" value={money(p.expense)} />
         <Stat label="Oylik uchun toʻlovlar" value={money(p.salary)} />
         <Stat label="Koʻrilgan foyda" value={<span className={p.profit >= 0 ? "text-success" : "text-danger"}>{money(p.profit)}</span>} hint={p.income ? `Rentabellik: ${Math.round((p.profit / p.income) * 100)}%` : undefined} />
@@ -84,7 +84,9 @@ export default function ProfitPage() {
           <thead>
             <tr>
               <Th>Oy</Th>
-              <Th right>Toʻlovlar</Th>
+              <Th right>Oylik toʻlovlar</Th>
+              <Th right>Kunlik toʻlovlar</Th>
+              <Th right>Jami tushum</Th>
               <Th right>Xarajatlar</Th>
               <Th right>Oyliklar</Th>
               <Th right>Foyda</Th>
@@ -94,7 +96,9 @@ export default function ProfitPage() {
             {monthly.map((x) => (
               <tr key={x.m}>
                 <Td className="font-semibold">{MONTHS[x.m - 1]}</Td>
-                <Td right>{money(x.income)}</Td>
+                <Td right>{money(x.fromContracts)}</Td>
+                <Td right>{money(x.daily)}</Td>
+                <Td right className="font-semibold">{money(x.income)}</Td>
                 <Td right>{money(x.expense)}</Td>
                 <Td right>{money(x.salary)}</Td>
                 <Td right className={cn("font-bold", x.profit >= 0 ? "text-success" : "text-danger")}>

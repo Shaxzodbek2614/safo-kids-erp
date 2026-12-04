@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Check } from "lucide-react";
-import { confirmChargeDiscount, confirmPayment, confirmTransfer, useDb } from "@/lib/data/store";
+import { confirmChargeDiscount, confirmDailyPayment, confirmPayment, confirmTransfer, useDb } from "@/lib/data/store";
 import { awaitsNonCash, branchScope, lookups, studentName } from "@/lib/data/calc";
 import { canSeeInternalFlow } from "@/lib/data/permissions";
 import { CASH_LABEL } from "@/lib/data/types";
@@ -17,7 +17,11 @@ export default function ApprovalsPage() {
 
   const chargeDiscounts = db.charges.filter((c) => scope.includes(c.branchId) && c.discountStatus === "Tasdiqlashga" && c.discount > 0);
   const payDiscounts = db.payments.filter((p) => scope.includes(p.branchId) && p.discountStatus === "Tasdiqlashga");
-  const noncash = db.payments.filter((p) => scope.includes(p.branchId) && awaitsNonCash(p));
+  // Card payments of contracts and of day visitors, in one list.
+  const noncash = [
+    ...db.payments.filter((p) => scope.includes(p.branchId) && awaitsNonCash(p)).map((p) => ({ ...p, who: studentName(L, L.contract.get(p.contractId)?.studentId ?? ""), by: p.accountantId, confirm: () => confirmPayment(p.id, "noncash") })),
+    ...db.dailyPayments.filter((p) => scope.includes(p.branchId) && awaitsNonCash(p)).map((p) => ({ ...p, who: `Kunlik · ${L.branch.get(p.branchId)?.name ?? ""}`, by: p.createdBy, confirm: () => confirmDailyPayment(p.id) })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
   const transfers = db.transfers.filter((t) => t.status === "Tasdiqlashga");
   const showTransfers = canSeeInternalFlow(session.role);
 
@@ -111,16 +115,16 @@ export default function ApprovalsPage() {
                 {noncash.map((p) => (
                   <tr key={p.id}>
                     <Td>{date(p.date)}</Td>
-                    <Td className="font-semibold">{studentName(L, L.contract.get(p.contractId)?.studentId ?? "")}</Td>
+                    <Td className="font-semibold">{p.who}</Td>
                     <Td right className="font-semibold">
                       {money(p.amount)}
                     </Td>
                     <Td>{CASH_LABEL[p.cashType ?? ""] ?? "—"}</Td>
                     <Td>{L.account.get(p.accountId)?.name}</Td>
                     <Td className="min-w-56 whitespace-normal font-medium">{p.comment ?? <span className="text-subtle">Izoh yoʻq</span>}</Td>
-                    <Td className="text-muted">{L.user.get(p.accountantId)?.fullName}</Td>
+                    <Td className="text-muted">{L.user.get(p.by)?.fullName}</Td>
                     <Td className="text-right">
-                      <ConfirmBtn onClick={() => confirmPayment(p.id, "noncash")} />
+                      <ConfirmBtn onClick={p.confirm} />
                     </Td>
                   </tr>
                 ))}

@@ -5,7 +5,7 @@ import Client from "./client";
 
 export default async function Page() {
   const user = await requireRoute("/foyda");
-  const data = await loadData(user, ["paymentTotals", "expenses", "salaries"]);
+  const data = await loadData(user, ["paymentTotals", "dailyPayments", "expenses", "salaries"]);
   return (
     <DbProvider data={data} user={user}>
       <Client />

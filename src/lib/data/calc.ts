@@ -263,14 +263,22 @@ export function gradeStats(db: DB, groupId: string, field: "poem" | "habit", [fr
 }
 
 // ── Profit (TZ 6.6) ──────────────────────────────────────────────────────
+/** The branches' separate day-visitor cash boxes: contract payments never go there. */
+export function dailyAccountIds(db: Pick<DB, "branches">) {
+  return new Set(db.branches.flatMap((b) => (b.dailyAccountId ? [b.dailyAccountId] : [])));
+}
+
 export function profit(db: DB, branchIds: string[], year: number, month: number | null) {
   const inPeriod = (x: { year: number; month: number }) => x.year === year && (month === null || x.month === month);
-  const income = db.payments.filter((p) => branchIds.includes(p.branchId) && inPeriod(p)).reduce((s, p) => s + p.amount, 0);
+  const fromContracts = db.payments.filter((p) => branchIds.includes(p.branchId) && inPeriod(p)).reduce((s, p) => s + p.amount, 0);
+  // Day visitors pay without a contract; their money counts as income, shown on its own line.
+  const daily = (db.dailyPayments ?? []).filter((p) => branchIds.includes(p.branchId) && inPeriod(p)).reduce((s, p) => s + p.amount, 0);
+  const income = fromContracts + daily;
   // Company-wide expenses have no branch, so they only count for the whole company.
   const whole = branchIds.length === db.branches.length;
   const expense = db.expenses
     .filter((e) => (e.branchId === null ? whole : branchIds.includes(e.branchId)) && inPeriod(e))
     .reduce((s, e) => s + e.quantity * e.unitPrice, 0);
   const salary = db.salaryPayments.filter((p) => branchIds.includes(p.branchId) && inPeriod(p)).reduce((s, p) => s + p.amount, 0);
-  return { income, expense, salary, profit: income - expense - salary };
+  return { income, fromContracts, daily, expense, salary, profit: income - expense - salary };
 }

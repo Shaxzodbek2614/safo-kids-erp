@@ -22,6 +22,7 @@ export default function AccountsPage() {
   const moves: Move[] = acc
     ? [
         ...db.payments.filter((p) => p.accountId === acc.id).map((p) => ({ date: p.date, label: "Toʻlov", detail: studentName(L, L.contract.get(p.contractId)?.studentId), amount: p.amount })),
+        ...db.dailyPayments.filter((p) => p.accountId === acc.id).map((p) => ({ date: p.date, label: "Kunlik toʻlov", detail: [L.branch.get(p.branchId)?.name, p.comment].filter(Boolean).join(" · "), amount: p.amount })),
         ...db.transfers
           .filter((t) => canSeeInternalFlow(session.role) && t.status === "Tasdiqlandi" && (t.toAccountId === acc.id || t.fromAccountId === acc.id))
           .map((t) => ({

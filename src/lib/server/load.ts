@@ -27,6 +27,8 @@ export type Part =
   | "charges"
   | "payments"
   | "paymentTotals"
+  /** Day visitors' payments of the current year (opts.month: that month only). */
+  | "dailyPayments"
   | "pendingApprovals"
   | "accountMoves"
   | "transfers"
@@ -61,6 +63,7 @@ export async function accountBalances() {
   const rows = await db.execute<{ id: string; balance: string }>(sql`
     select a.id, a.initial_balance
       + coalesce((select sum(amount) from payments p where p.account_id = a.id and p.cash_type = a.cash_type), 0)
+      + coalesce((select sum(amount) from daily_payments d where d.account_id = a.id and d.cash_type = a.cash_type), 0)
       + coalesce((select sum(amount) from transfers t where t.to_account_id = a.id and t.status = 'Tasdiqlandi' and t.cash_type = a.cash_type), 0)
       - coalesce((select sum(amount) from transfers t where t.from_account_id = a.id and t.status = 'Tasdiqlandi' and t.cash_type = a.cash_type), 0)
       - coalesce((select sum(quantity * unit_price) from expenses e where e.account_id = a.id and e.cash_type = a.cash_type), 0)
@@ -105,6 +108,21 @@ const chargeCols = {
   discountReason: s.charges.discountReason,
   discountStatus: s.charges.discountStatus,
 };
+const dailyCols = {
+  id: s.dailyPayments.id,
+  branchId: s.dailyPayments.branchId,
+  date: s.dailyPayments.date,
+  year: s.dailyPayments.year,
+  month: s.dailyPayments.month,
+  amount: s.dailyPayments.amount,
+  cashType: s.dailyPayments.cashType,
+  accountId: s.dailyPayments.accountId,
+  nonCashStatus: s.dailyPayments.nonCashStatus,
+  comment: s.dailyPayments.comment,
+  createdBy: s.dailyPayments.createdBy,
+  createdAt: s.dailyPayments.createdAt,
+};
+
 const paymentCols = {
   id: s.payments.id,
   branchId: s.payments.branchId,
@@ -149,7 +167,7 @@ export interface LoadOptions {
 /** Everything a page may see, already limited by role and branch on the server. */
 export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptions = {}): Promise<DB> {
   // Teachers, assistants and Metodist never get money, leads or parents' contacts, whatever a page asks for.
-  const officeOnly: Part[] = ["contacts", "leads", "leadComments", "recentLeads", "finance", "monthDebts", "debtComments", "charges", "payments", "paymentTotals", "pendingApprovals", "accountMoves", "transfers", "pendingTransfers", "expenses", "cashFlows", "salaries", "balances"];
+  const officeOnly: Part[] = ["contacts", "leads", "leadComments", "recentLeads", "finance", "monthDebts", "debtComments", "charges", "payments", "paymentTotals", "dailyPayments", "pendingApprovals", "accountMoves", "transfers", "pendingTransfers", "expenses", "cashFlows", "salaries", "balances"];
   const has = (p: Part) => parts.includes(p) && (isOffice(user) || !officeOnly.includes(p));
   const today = todayIso();
   const now = { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
@@ -187,6 +205,7 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
     contracts: [],
     charges: [],
     payments: [],
+    dailyPayments: [],
     transfers: [],
     expenseCategories: [],
     expenses: [],
@@ -314,6 +333,14 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
     data.payments = rows as DB["payments"];
   }
 
+  if (has("dailyPayments")) {
+    data.dailyPayments = await db
+      .select(dailyCols)
+      .from(s.dailyPayments)
+      .where(and(inArray(s.dailyPayments.branchId, scope), eq(s.dailyPayments.year, now.year), opts.month ? eq(s.dailyPayments.month, opts.month) : undefined))
+      .orderBy(desc(s.dailyPayments.date), desc(s.dailyPayments.createdAt));
+  }
+
   if (has("pendingApprovals")) {
     const pay = await db
       .select(paymentCols)
@@ -323,7 +350,12 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
       .select(chargeCols)
       .from(s.charges)
       .where(and(inArray(s.charges.branchId, scope), eq(s.charges.discountStatus, "Tasdiqlashga"), sql`${s.charges.discount} > 0`));
-    data.pendingApprovals = pay.length + ch.length;
+    const daily = await db
+      .select(dailyCols)
+      .from(s.dailyPayments)
+      .where(and(inArray(s.dailyPayments.branchId, scope), eq(s.dailyPayments.nonCashStatus, "Tasdiqlashga"), ne(s.dailyPayments.cashType, "Cash")));
+    data.pendingApprovals = pay.length + ch.length + daily.length;
+    if (!has("dailyPayments")) data.dailyPayments = daily;
     if (!has("payments") && !has("paymentTotals")) data.payments = pay;
     if (!has("charges")) data.charges = ch;
   }
@@ -335,6 +367,7 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
     const lists = await Promise.all(
       mine.map(async (id) => ({
         payments: await db.select(paymentCols).from(s.payments).where(eq(s.payments.accountId, id)).orderBy(desc(s.payments.date)).limit(take),
+        daily: await db.select(dailyCols).from(s.dailyPayments).where(eq(s.dailyPayments.accountId, id)).orderBy(desc(s.dailyPayments.date)).limit(take),
         expenses: await db.select().from(s.expenses).where(eq(s.expenses.accountId, id)).orderBy(desc(s.expenses.date)).limit(take),
         salaries: await db.select().from(s.salaryPayments).where(eq(s.salaryPayments.accountId, id)).orderBy(desc(s.salaryPayments.date)).limit(take),
         transfers: canSeeInternalFlow(user.role) ? await db.select().from(s.transfers).where(or(eq(s.transfers.fromAccountId, id), eq(s.transfers.toAccountId, id))).orderBy(desc(s.transfers.date)).limit(take) : [],
@@ -342,6 +375,7 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
       })),
     );
     data.payments = lists.flatMap((l) => l.payments);
+    data.dailyPayments = lists.flatMap((l) => l.daily);
     data.expenses = lists.flatMap((l) => l.expenses);
     data.salaryPayments = lists.flatMap((l) => l.salaries);
     data.transfers = [...new Map(lists.flatMap((l) => l.transfers).map((t) => [t.id, t])).values()];
