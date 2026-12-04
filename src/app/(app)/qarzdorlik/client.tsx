@@ -40,11 +40,11 @@ export default function DebtsPage() {
   const monthDebt = new Map(owed.filter((d) => `${d.year}-${d.month}` === pickedYm).map((d) => [d.contractId, d.final - d.paid]));
 
   const value = (id: string) => (tab === "month" ? fin.get(id)?.monthDebt ?? 0 : tab === "months" ? monthDebt.get(id) ?? 0 : fin.get(id)?.debt ?? 0);
-  // "+" tab: children who paid more than charged so far, shown as positive amounts.
+  // "+" tab: children still studying (closed contracts left out) who paid more than charged so far, shown as positive amounts.
   const plus = tab === "plus";
   const shown = (id: string) => (plus ? -value(id) : value(id));
   const debtors = db.contracts
-    .filter((c) => scope.includes(c.branchId) && value(c.id) !== 0);
+    .filter((c) => scope.includes(c.branchId) && value(c.id) !== 0 && (!plus || contractStatus(c) !== "Nofaol"));
   const rows = debtors
     .filter((c) => shown(c.id) > 0)
     .filter((c) => !q || `${studentName(L, c.studentId)} ${c.fatherName}`.toLowerCase().includes(q.toLowerCase()))

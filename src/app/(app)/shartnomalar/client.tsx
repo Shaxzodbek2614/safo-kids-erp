@@ -57,7 +57,9 @@ export default function ContractsPage() {
 
   const all = db.contracts.filter((c) => scope.includes(c.branchId) && (!groupFilter || (c.groupId !== null && groupFilter.includes(c.groupId))));
   const count = (s: ContractStatus) => all.filter((c) => contractStatus(c) === s).length;
-  const byTab = (c: Contract) => (tab === "all" ? true : tab === "debt" ? (fin.get(c.id)?.debt ?? 0) > 0 : tab === "plus" ? (fin.get(c.id)?.debt ?? 0) < 0 : contractStatus(c) === tab);
+  // "+": children still studying who paid ahead; closed contracts are left out.
+  const overpaid = (c: Contract) => (fin.get(c.id)?.debt ?? 0) < 0 && contractStatus(c) !== "Nofaol";
+  const byTab = (c: Contract) => (tab === "all" ? true : tab === "debt" ? (fin.get(c.id)?.debt ?? 0) > 0 : tab === "plus" ? overpaid(c) : contractStatus(c) === tab);
   const rows = all
     .filter(byTab)
     .filter((c) => !q || `${studentName(L, c.studentId)} ${c.number} ${c.fatherName} ${c.fatherPhone}`.toLowerCase().includes(q.toLowerCase()))
@@ -89,7 +91,7 @@ export default function ContractsPage() {
           { value: "Rejada", label: "Rejada", count: count("Rejada") },
           { value: "Nofaol", label: "Nofaol", count: count("Nofaol") },
           { value: "debt", label: "Qarzdorlar", count: all.filter((c) => (fin.get(c.id)?.debt ?? 0) > 0).length },
-          { value: "plus", label: "Ortiqcha toʻlov (+)", count: all.filter((c) => (fin.get(c.id)?.debt ?? 0) < 0).length },
+          { value: "plus", label: "Ortiqcha toʻlov (+)", count: all.filter(overpaid).length },
           { value: "all", label: "Hammasi", count: all.length },
         ]}
       />
