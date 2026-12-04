@@ -75,6 +75,20 @@ export async function GET(req: Request, ctx: RouteContext<"/export/[name]">) {
           }),
       };
     },
+    /** Day visitors' payments (To'lovlar -> Kunlik to'lovlar). */
+    async kunlik() {
+      const month = Number(q.get("oy")) || undefined;
+      const d = await loadData(user, ["dailyPayments"], { month: month && month >= 1 && month <= 12 ? month : undefined });
+      const L = lookups(d);
+      return {
+        page: "/tolovlar",
+        title: month ? `Kunlik toʻlovlar ${MONTHS[month - 1]} ${year}` : `Kunlik toʻlovlar ${year}`,
+        columns: [["Sana", 12], ["Filial", 14], ["Summa", 14], ["Pul shakli", 11], ["Hisob", 24], ["Naqdsiz holati", 16], ["Qabul qildi", 24], ["Izoh", 30]],
+        rows: d.dailyPayments
+          .filter((p) => inBranch(p.branchId))
+          .map((p) => [p.date, L.branch.get(p.branchId)?.name, p.amount, CASH_LABEL[p.cashType] ?? p.cashType, L.account.get(p.accountId)?.name, p.cashType === "Cash" ? null : awaitsNonCash(p) ? "Tasdiqlashga" : p.nonCashStatus, L.user.get(p.createdBy)?.fullName, p.comment]),
+      };
+    },
     async qarzdorlik() {
       const d = await loadData(user, ["crm", "contacts", "finance"]);
       const L = lookups(d);

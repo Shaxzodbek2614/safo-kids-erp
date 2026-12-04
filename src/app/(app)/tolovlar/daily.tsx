@@ -9,6 +9,7 @@ import { awaitsNonCash, branchScope, lookups, seesAllBranches, THIS_MONTH, THIS_
 import { CASH_LABEL, type DailyPayment, type DB, type Session } from "@/lib/data/types";
 import { MONTHS, date, money } from "@/lib/format";
 import { Badge, Button, Card, Empty, Field, IconButton, Input, Modal, PageHeader, Select, Stat, Table, Td, Textarea, Th } from "@/components/ui";
+import { ExcelButton } from "@/components/excel-button";
 
 /**
  * Children who come for a day without a contract. Cash goes to the branch's own daily box, kept apart from the
@@ -37,11 +38,14 @@ export function DailyPayments({ month, tabs }: { month: number; tabs: React.Reac
         title="Toʻlovlar"
         subtitle="Kunlik kelgan bolalar uchun toʻlovlar: naqd pul filialning alohida kunlik kassasiga tushadi"
         actions={
-          canAdd && (
-            <Button onClick={() => setAdding(true)}>
-              <Plus size={16} aria-hidden="true" /> Kunlik toʻlov qabul qilish
-            </Button>
-          )
+          <>
+            <ExcelButton name="kunlik" params={{ oy: month }} />
+            {canAdd && (
+              <Button onClick={() => setAdding(true)}>
+                <Plus size={16} aria-hidden="true" /> Kunlik toʻlov qabul qilish
+              </Button>
+            )}
+          </>
         }
       />
       {tabs}
