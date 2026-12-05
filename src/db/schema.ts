@@ -231,6 +231,8 @@ export const accounts = pgTable("accounts", {
   name: text("name").notNull(),
   responsibles: text("responsibles").array().notNull().default(sql`'{}'`),
   initialBalance: money("initial_balance"),
+  /** "main" or "daily": day-visitor money lives in its own boxes and never moves to or from the main ones. */
+  kind: text("kind").notNull().default("main"),
 });
 
 export const charges = pgTable(

@@ -7,16 +7,20 @@ import { canSeeExternalFlow, canSeeInternalFlow } from "@/lib/data/permissions";
 import { lookups, studentName } from "@/lib/data/calc";
 import { CASH_LABEL } from "@/lib/data/types";
 import { cn, date, money } from "@/lib/format";
-import { Card, CardHeader, PageHeader, Table, Td, Th } from "@/components/ui";
+import { Card, CardHeader, PageHeader, Table, Tabs, Td, Th } from "@/components/ui";
 
 const ICON: Record<string, typeof Wallet> = { Cash: Wallet, Card: CreditCard, Bank: Landmark };
 
 export default function AccountsPage() {
   const { db, session } = useDb();
   const L = lookups(db);
-  const visible = db.accounts.filter((a) => a.id in db.accountBalances);
+  // Day-visitor boxes are a ledger of their own, on their own tab.
+  const [tab, setTab] = useState<"main" | "daily">("main");
+  const seen = db.accounts.filter((a) => a.id in db.accountBalances);
+  const hasDaily = seen.some((a) => a.kind === "daily");
+  const visible = seen.filter((a) => (hasDaily ? a.kind === tab : true));
   const [sel, setSel] = useState(visible[0]?.id);
-  const acc = db.accounts.find((a) => a.id === sel) ?? visible[0];
+  const acc = visible.find((a) => a.id === sel) ?? visible[0];
 
   type Move = { date: string; label: string; detail: string; amount: number };
   const moves: Move[] = acc
@@ -43,7 +47,18 @@ export default function AccountsPage() {
 
   return (
     <>
-      <PageHeader title="Hisoblar" subtitle="Kassalar va kartalardagi hozirgi qoldiq" />
+      <PageHeader title="Hisoblar" subtitle={tab === "daily" ? "Kunlik kelgan bolalar puli: filiallarning kunlik kassalari va Kunlik bosh hisob" : "Kassalar va kartalardagi hozirgi qoldiq"} />
+      {hasDaily && (
+        <Tabs
+          className="mb-6"
+          value={tab}
+          onChange={setTab}
+          items={[
+            { value: "main", label: "Asosiy hisoblar" },
+            { value: "daily", label: "Kunlik hisoblar" },
+          ]}
+        />
+      )}
       {groups.map((g) => (
         <section key={g.t} className="mb-6">
           <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-muted">

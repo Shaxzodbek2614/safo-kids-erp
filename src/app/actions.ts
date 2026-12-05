@@ -275,6 +275,7 @@ export async function addTransfer(t: { fromAccountId: string; toAccountId: strin
     const from = accs.find((a) => a.id === t.fromAccountId);
     const to = accs.find((a) => a.id === t.toAccountId);
     if (!from || !to || from.id === to.id) deny("Hisoblar notoʻgʻri");
+    if (from!.kind !== to!.kind) deny("Kunlik hisoblar puli faqat kunlik hisoblar orasida oʻtkaziladi");
     if (!seesAll(u) && !from!.responsibles.includes(u.id)) deny("Bu hisobga masʼul emassiz");
     const row = { id: newId(), date: todayIso(), cashType: from!.cashType, fromAccountId: from!.id, toAccountId: to!.id, amount: money(t.amount), comment: clean(t.comment), createdBy: u.id };
     await db.insert(s.transfers).values(row);
@@ -948,7 +949,7 @@ export async function saveBranch(p: { id: string | null; name: string; accountId
     const name = clean(p.name) ?? deny("Nomi kerak");
     const values = { name, accountId: p.accountId || null, ...(p.dailyAccountId !== undefined ? { dailyAccountId: p.dailyAccountId || null } : {}), status: status(p.status) };
     if (values.accountId && !(await db.select({ id: s.accounts.id }).from(s.accounts).where(eq(s.accounts.id, values.accountId))).length) deny("Hisob topilmadi");
-    if (values.dailyAccountId && !(await db.select({ id: s.accounts.id }).from(s.accounts).where(eq(s.accounts.id, values.dailyAccountId))).length) deny("Kunlik kassa topilmadi");
+    if (values.dailyAccountId && !(await db.select({ id: s.accounts.id }).from(s.accounts).where(and(eq(s.accounts.id, values.dailyAccountId), eq(s.accounts.kind, "daily")))).length) deny("Kunlik kassa topilmadi");
     if (values.dailyAccountId && values.dailyAccountId === values.accountId) deny("Kunlik kassa filial kassasidan alohida boʻlishi kerak");
     await settingsWrite("branches", p.id, async (id) => {
       try {

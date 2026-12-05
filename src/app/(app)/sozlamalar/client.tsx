@@ -710,7 +710,7 @@ function EditForm({ edit, onClose }: { edit: Edit; onClose: () => void }) {
                 <Select id={fid} value={f.accountId} onChange={set("accountId")}>
                   <option value="">—</option>
                   {db.accounts
-                    .filter((a) => a.cashType === "Cash")
+                    .filter((a) => a.cashType === "Cash" && a.kind !== "daily")
                     .map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.name}
@@ -724,7 +724,7 @@ function EditForm({ edit, onClose }: { edit: Edit; onClose: () => void }) {
                 <Select id={fid} value={f.dailyAccountId} onChange={set("dailyAccountId")}>
                   <option value="">—</option>
                   {db.accounts
-                    .filter((a) => a.cashType === "Cash" && a.id !== f.accountId)
+                    .filter((a) => a.cashType === "Cash" && a.kind === "daily" && a.name !== "Kunlik bosh hisob")
                     .map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.name}

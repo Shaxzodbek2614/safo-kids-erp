@@ -263,9 +263,14 @@ export function gradeStats(db: DB, groupId: string, field: "poem" | "habit", [fr
 }
 
 // ── Profit (TZ 6.6) ──────────────────────────────────────────────────────
-/** The branches' separate day-visitor cash boxes: contract payments never go there. */
-export function dailyAccountIds(db: Pick<DB, "branches">) {
-  return new Set(db.branches.flatMap((b) => (b.dailyAccountId ? [b.dailyAccountId] : [])));
+/** The day-visitor boxes (each branch's daily box and Kunlik bosh hisob): contract money never goes there. */
+export function dailyAccountIds(db: Pick<DB, "accounts">) {
+  return new Set(db.accounts.filter((a) => a.kind === "daily").map((a) => a.id));
+}
+
+/** Where a box's money is collected: Kunlik bosh hisob for daily boxes, Bosh hisob for the rest. */
+export function headAccount(db: Pick<DB, "accounts">, kind: string) {
+  return db.accounts.find((a) => a.cashType === "Cash" && a.kind === kind && (kind === "daily" ? a.name === "Kunlik bosh hisob" : a.name === "Bosh hisob"));
 }
 
 export function profit(db: DB, branchIds: string[], year: number, month: number | null) {

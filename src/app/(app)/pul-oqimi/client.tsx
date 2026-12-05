@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ArrowRight, Pencil, Plus } from "lucide-react";
 import { addCashFlow, addTransfer, confirmTransfer, deleteCashFlow, updateCashFlow, useDb } from "@/lib/data/store";
 import { canSeeExternalFlow, canSeeInternalFlow } from "@/lib/data/permissions";
-import { creditorBalance, lookups, seesAllBranches, TODAY } from "@/lib/data/calc";
+import { creditorBalance, headAccount, lookups, seesAllBranches, TODAY } from "@/lib/data/calc";
 import type { CashFlow } from "@/lib/data/types";
 import { cn, date, money } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, Empty, Field, Input, Modal, PageHeader, Select, Table, Tabs, Td, Textarea, Th } from "@/components/ui";
@@ -186,8 +186,11 @@ function NewTransfer({ open, onClose }: { open: boolean; onClose: () => void }) 
   const top = seesAllBranches(session);
   const from = db.accounts.filter((a) => a.cashType === "Cash" && (top || a.responsibles.includes(session.userId)));
   const [fromId, setFromId] = useState(from[0]?.id ?? "");
-  const to = db.accounts.filter((a) => a.id !== fromId);
-  const [toId, setToId] = useState(db.accounts.find((a) => a.name === "Bosh hisob")?.id ?? "");
+  // Daily boxes send only to daily boxes (Kunlik bosh hisob), the main ones only to main ones.
+  const kind = db.accounts.find((a) => a.id === fromId)?.kind ?? "main";
+  const to = db.accounts.filter((a) => a.id !== fromId && a.kind === kind);
+  const [toPick, setToId] = useState("");
+  const toId = to.some((a) => a.id === toPick) ? toPick : (headAccount(db, kind)?.id ?? to[0]?.id ?? "");
   const [amount, setAmount] = useState("");
   const [comment, setComment] = useState("");
   return (

@@ -212,6 +212,8 @@ export interface Account {
   name: string;
   responsibles: ID[];
   initialBalance: number;
+  /** "daily": a day-visitor box (a branch's daily box or Kunlik bosh hisob), kept apart from the main boxes. */
+  kind: string;
 }
 
 export interface Payment {
