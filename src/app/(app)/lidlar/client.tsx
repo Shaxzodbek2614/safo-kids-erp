@@ -366,11 +366,14 @@ function NewLead({ open, onClose }: { open: boolean; onClose: () => void }) {
         </Field>
         <Field label="Manzil">
           {(id) => (
-            <Select id={id} value={f.address} onChange={set("address")}>
-              {ADDRESSES.map((a) => (
-                <option key={a}>{a}</option>
-              ))}
-            </Select>
+            <>
+              <Input id={id} list={`${id}-addr`} value={f.address} onChange={set("address")} placeholder="Manzilni yozing yoki tanlang" autoComplete="off" />
+              <datalist id={`${id}-addr`}>
+                {ADDRESSES.map((a) => (
+                  <option key={a} value={a} />
+                ))}
+              </datalist>
+            </>
           )}
         </Field>
         <Field label="Status">

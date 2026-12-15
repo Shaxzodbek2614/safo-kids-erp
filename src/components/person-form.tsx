@@ -37,10 +37,8 @@ export function PersonForm({ student, contact, lead, onClose }: { student: Stude
   const digits = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: phoneDigits(e.target.value) });
   const phoneOk = (v: string, need: boolean) => (v === "" ? !need : /^\d{9}$/.test(v));
   const valid = f.first.trim().length >= 2 && phoneOk(f.fphone, true) && phoneOk(f.mphone, false);
-  // Imported addresses are free text; keep the current one selectable.
   const me = db.users.find((u) => u.id === session.userId);
   const branches = db.branches.filter((b) => b.id === f.branch || seesAllBranches(session) || me?.branchIds.includes(b.id));
-  const addresses = ADDRESSES.includes(f.address as never) || !f.address ? ADDRESSES : [f.address, ...ADDRESSES];
 
   return (
     <Modal
@@ -99,12 +97,14 @@ export function PersonForm({ student, contact, lead, onClose }: { student: Stude
         </Field>
         <Field label="Manzil">
           {(id) => (
-            <Select id={id} value={f.address} onChange={set("address")}>
-              {!f.address && <option value="">—</option>}
-              {addresses.map((a) => (
-                <option key={a}>{a}</option>
-              ))}
-            </Select>
+            <>
+              <Input id={id} list={`${id}-addr`} value={f.address} onChange={set("address")} placeholder="Manzilni yozing yoki tanlang" autoComplete="off" />
+              <datalist id={`${id}-addr`}>
+                {ADDRESSES.map((a) => (
+                  <option key={a} value={a} />
+                ))}
+              </datalist>
+            </>
           )}
         </Field>
         {lead && (
