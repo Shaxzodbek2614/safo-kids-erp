@@ -254,11 +254,18 @@ export function gradePeriods(day: string, period: GradePeriod) {
 }
 
 /** Share of children who passed, among those graded (absent ones are not counted). */
-export function gradeStats(db: DB, groupId: string, field: "poem" | "habit", [from, to]: string[]) {
+export function gradeStats(db: DB, groupId: string, field: "poem" | "habit" | "both", [from, to]: string[]) {
   const xs = db.grades.filter((g) => g.groupId === groupId && g.date >= from && g.date <= to);
-  const ok = xs.filter((g) => g[field] === "Topshirdi").length;
-  const no = xs.filter((g) => g[field] === "Topshirolmadi").length;
-  const absent = xs.filter((g) => g[field] === "Kelmadi").length;
+  // "both": a child who failed either the poem or the habit did not pass that day.
+  const mark = (g: (typeof xs)[number]) => {
+    if (field !== "both") return g[field];
+    const ms = [g.poem, g.habit];
+    return ms.includes("Topshirolmadi") ? "Topshirolmadi" : ms.includes("Kelmadi") ? "Kelmadi" : ms.includes("Topshirdi") ? "Topshirdi" : null;
+  };
+  const ms = xs.map(mark);
+  const ok = ms.filter((m) => m === "Topshirdi").length;
+  const no = ms.filter((m) => m === "Topshirolmadi").length;
+  const absent = ms.filter((m) => m === "Kelmadi").length;
   return { ok, no, absent, rate: ok + no ? ok / (ok + no) : null };
 }
 

@@ -18,7 +18,7 @@ const MARKS: { m: GradeMark; short: string; on: string }[] = [
 
 function GroupResults({ groupId, groupName, day }: { groupId: string; groupName: string; day: string }) {
   const { db } = useDb();
-  const [field, setField] = useState<"habit" | "poem">("habit");
+  const [field, setField] = useState<"both" | "habit" | "poem">("both");
   const [period, setPeriod] = useState<GradePeriod>("week");
   const p = gradePeriods(day, period);
   const cur = gradeStats(db, groupId, field, p.cur);
@@ -37,6 +37,7 @@ function GroupResults({ groupId, groupName, day }: { groupId: string; groupName:
               value={field}
               onChange={setField}
               items={[
+                { value: "both", label: "Umumiy" },
                 { value: "habit", label: "Odat" },
                 { value: "poem", label: "Sheʼr" },
               ]}
