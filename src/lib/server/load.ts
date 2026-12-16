@@ -142,6 +142,9 @@ const paymentCols = {
   nonCashStatus: s.payments.nonCashStatus,
   comment: s.payments.comment,
   createdAt: s.payments.createdAt,
+  createdBy: s.payments.createdBy,
+  updatedAt: s.payments.updatedAt,
+  updatedBy: s.payments.updatedBy,
 };
 const studentCols = { id: s.students.id, branchId: s.students.branchId, firstName: s.students.firstName, lastName: s.students.lastName, parentName: s.students.parentName, gender: s.students.gender, birthDate: s.students.birthDate };
 

@@ -236,6 +236,9 @@ export interface Payment {
   nonCashStatus: string | null;
   comment: string | null;
   createdAt: string;
+  createdBy: ID | null;
+  updatedAt: string | null;
+  updatedBy: ID | null;
 }
 
 /** A child who came for a day without a contract and paid for that day. */

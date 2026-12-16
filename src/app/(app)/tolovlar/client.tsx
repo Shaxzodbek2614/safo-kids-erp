@@ -44,6 +44,7 @@ function PaymentsPage({ month, tabs }: { month: number; tabs: React.ReactNode })
   const [adding, setAdding] = useState(sp.yangi === "1");
   const [editing, setEditing] = useState<Payment | null>(null);
   const [removing, setRemoving] = useState<Payment | null>(null);
+  const [viewing, setViewing] = useState<Payment | null>(null);
   const canAdd = paymentCashTypes(session.role, session.userId, db.accounts).length > 0;
   const canEdit = canEditPayments(session.role);
 
@@ -148,14 +149,14 @@ function PaymentsPage({ month, tabs }: { month: number; tabs: React.ReactNode })
             {rows.slice(0, 300).map((p) => {
               const c = L.contract.get(p.contractId);
               return (
-                <tr key={p.id} className="hover:bg-surface-2">
+                <tr key={p.id} className="cursor-pointer hover:bg-surface-2" onClick={() => setViewing(p)}>
                   <Td className="text-muted">
                     {date(p.date)}
                     {(p.year !== Number(p.date.slice(0, 4)) || p.month !== Number(p.date.slice(5, 7))) && <span className="block text-xs text-primary">{MONTHS[p.month - 1]} uchun</span>}
                   </Td>
                   <Td>
                     {c ? (
-                      <Link href={`/shartnomalar/korish?id=${c.id}`} className="font-semibold hover:text-primary">
+                      <Link href={`/shartnomalar/korish?id=${c.id}`} onClick={(e) => e.stopPropagation()} className="font-semibold hover:text-primary">
                         {studentName(L, c.studentId)} <span className="font-normal text-muted">№ {c.number}</span>
                       </Link>
                     ) : (
@@ -186,10 +187,23 @@ function PaymentsPage({ month, tabs }: { month: number; tabs: React.ReactNode })
                   <Td className="text-muted">{L.user.get(p.accountantId)?.fullName}</Td>
                   {canEdit && (
                     <Td className="text-right">
-                      <IconButton label="Tahrirlash" onClick={() => setEditing(p)}>
+                      <IconButton
+                        label="Tahrirlash"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditing(p);
+                        }}
+                      >
                         <Pencil size={16} aria-hidden="true" />
                       </IconButton>
-                      <IconButton label="Oʻchirish" className="hover:text-danger" onClick={() => setRemoving(p)}>
+                      <IconButton
+                        label="Oʻchirish"
+                        className="hover:text-danger"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRemoving(p);
+                        }}
+                      >
                         <Trash2 size={16} aria-hidden="true" />
                       </IconButton>
                     </Td>
@@ -202,6 +216,7 @@ function PaymentsPage({ month, tabs }: { month: number; tabs: React.ReactNode })
       </Card>
 
       <NewPayment open={adding && canAdd} onClose={() => setAdding(false)} initialContract={typeof sp.shartnoma === "string" ? sp.shartnoma : undefined} />
+      {viewing && <PaymentDetails payment={viewing} onClose={() => setViewing(null)} />}
       {editing && <EditPayment key={editing.id} payment={editing} onClose={() => setEditing(null)} />}
       {removing && (
         <Modal
@@ -232,6 +247,76 @@ function PaymentsPage({ month, tabs }: { month: number; tabs: React.ReactNode })
         </Modal>
       )}
     </>
+  );
+}
+
+/** "yyyy-mm-dd hh:mm:ss" stored in UTC, shown in Tashkent time. */
+function stamp(v: string | null) {
+  if (!v) return "—";
+  const d = new Date(`${v.replace(" ", "T").slice(0, 19)}Z`);
+  if (Number.isNaN(d.getTime())) return v;
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.day}.${p.month}.${p.year} ${p.hour}:${p.minute}:${p.second}`;
+}
+
+/** Everything about one payment, as AppSheet's "Toʻlov tafsilotlari". */
+function PaymentDetails({ payment: p, onClose }: { payment: Payment; onClose: () => void }) {
+  const { db } = useDb();
+  const L = lookups(db);
+  const c = L.contract.get(p.contractId);
+  const g = c?.groupId ? L.group.get(c.groupId) : undefined;
+  const account = L.account.get(p.accountId);
+  const discountType = db.discountTypes.find((d) => d.id === p.discountTypeId);
+  const user = (id: string | null) => (id ? (L.user.get(id)?.fullName ?? "—") : "—");
+  const rows: [string, React.ReactNode][] = [
+    ["Filial", L.branch.get(p.branchId)?.name ?? "—"],
+    [
+      "Shartnoma",
+      c ? (
+        <Link href={`/shartnomalar/korish?id=${c.id}`} className="font-semibold text-primary hover:underline">
+          {studentName(L, c.studentId)} № {c.number}
+        </Link>
+      ) : (
+        "—"
+      ),
+    ],
+    ["Guruh", g ? g.name : "—"],
+    ["Sana", date(p.date)],
+    ["Toʻlov miqdori", <span key="a" className="num">{money(p.amount)}</span>],
+    ["Pul shakli", CASH_LABEL[p.cashType ?? ""] ?? "—"],
+    ...(p.discount ? ([["Chegirma", <span key="d" className="num">{money(p.discount)}{discountType ? ` · ${discountType.name}` : ""} · {p.discountStatus === "Tasdiqlandi" ? "Tasdiqlangan" : "Tasdiqlashga"}</span>]] as [string, React.ReactNode][]) : []),
+    ...(p.cashType !== "Cash" ? ([["Naqdsiz tasdiq statusi", p.nonCashStatus ?? "—"]] as [string, React.ReactNode][]) : []),
+    ["Ustoz", g ? (L.user.get(g.teacherId ?? "")?.fullName ?? "—") : "—"],
+    ["Qoʻshimcha izoh", p.comment || "—"],
+    ["Hisob", account?.name ?? "—"],
+    ["Hisobchi", user(p.accountantId)],
+    ["Yil", p.year],
+    ["Oy", MONTHS[p.month - 1]],
+    ["Qoʻshilgan vaqt", stamp(p.createdAt)],
+    ["Qoʻshdi", user(p.createdBy)],
+    ["Oxirgi oʻzgarish", stamp(p.updatedAt)],
+    ["Oxirgi oʻzgartirdi", user(p.updatedBy)],
+  ];
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Toʻlov tafsilotlari"
+      footer={
+        <Button variant="secondary" onClick={onClose}>
+          Yopish
+        </Button>
+      }
+    >
+      <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-3 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-muted">{k}</dt>
+            <dd className="font-semibold">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </Modal>
   );
 }
 
