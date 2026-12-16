@@ -69,7 +69,7 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
         )}
         {canSetContractTerms(session.role) && type !== "Grant" && (
           <>
-            <Field label="Doimiy chegirma (oyiga, soʻm)" hint="Har oy boshida avtomatik, tasdiqlangan holda qoʻllanadi. Joriy va keyingi oylarga ham tushadi. Boʻsh = chegirma yoʻq">
+            <Field label="Doimiy chegirma (oyiga, soʻm)" hint="Narxdan AYRILADIGAN summa (toʻlanadigan narx emas): toʻlov = narx − chegirma. Shu oydan boshlab qoʻllanadi, oldingi oylarga tegmaydi; har oy boshida avtomatik. Boʻsh = chegirma yoʻq">
               {(id) => <Input id={id} inputMode="numeric" value={fixed} onChange={(e) => setFixed(e.target.value.replace(/\D/g, ""))} placeholder="Masalan, 100000" />}
             </Field>
             <Field label="Chegirma sababi">{(id) => <Input id={id} value={fixedReason} onChange={(e) => setFixedReason(e.target.value)} disabled={fixedNum === 0} className={cn(fixedNum > 0 && !fixedReason.trim() && "border-warning")} />}</Field>
