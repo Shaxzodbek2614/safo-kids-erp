@@ -704,8 +704,9 @@ export async function uploadContractCertificate(contractId: string, form: FormDa
   });
 }
 
-export async function createContractFromLead(leadId: string) {
+export async function createContractFromLead(leadId: string, grant = false) {
   return act(async (u): Promise<string> => {
+    if (grant && !seesAll(u)) deny("Grant belgilash faqat Admin va Bosh menejerga ruxsat etiladi");
     const l = await ownLead(u, leadId);
     if (!l.groupId) deny("Avval guruh tanlang");
     if (!l.certificate) deny("Avval tugʻilganlik guvohnomasini yuklang");
@@ -715,11 +716,11 @@ export async function createContractFromLead(leadId: string) {
     const today = todayIso();
     const id = newId();
     await db.transaction(async (tx) => {
-      await tx.insert(s.contracts).values({ id, branchId: l.branchId, studentId: l.studentId, groupId: l.groupId, number: Number(n) + 1, startDate: l.demoDate ?? today, fatherName: l.fatherName, motherName: l.motherName, fatherPhone: l.fatherPhone, motherPhone: l.motherPhone, address: l.address, hasCertificate: true, certificate: l.certificate, createdBy: u.id });
+      await tx.insert(s.contracts).values({ id, branchId: l.branchId, studentId: l.studentId, groupId: l.groupId, number: Number(n) + 1, type: grant ? "Grant" : "Pullik", startDate: l.demoDate ?? today, fatherName: l.fatherName, motherName: l.motherName, fatherPhone: l.fatherPhone, motherPhone: l.motherPhone, address: l.address, hasCertificate: true, certificate: l.certificate, createdBy: u.id });
       const { year, month } = period(today);
       // No price for this month yet: use the branch's latest earlier one, as the monthly worker does.
       const [price] = await tx.select().from(s.coursePrices).where(and(eq(s.coursePrices.branchId, l.branchId), sql`${s.coursePrices.year} * 12 + ${s.coursePrices.month} <= ${year * 12 + month}`)).orderBy(desc(s.coursePrices.year), desc(s.coursePrices.month)).limit(1);
-      if (price) await tx.insert(s.charges).values({ id: newId(), contractId: id, branchId: l.branchId, year, month, basePrice: price.price, createdBy: u.id });
+      if (price && !grant) await tx.insert(s.charges).values({ id: newId(), contractId: id, branchId: l.branchId, year, month, basePrice: price.price, createdBy: u.id });
       await tx.update(s.leads).set({ status: LEAD_STATUSES[4], updatedBy: u.id }).where(eq(s.leads.id, leadId));
       await tx.insert(s.leadEvents).values({ leadId, kind: "contract", fromStatus: l.status, toStatus: LEAD_STATUSES[4], contractId: id, createdBy: u.id });
     });
@@ -727,7 +728,7 @@ export async function createContractFromLead(leadId: string) {
   });
 }
 
-export async function updateContract(id: string, patch: { branchId?: string; groupId: string | null; startDate?: string; endDate: string | null; stopReason: string | null; comment?: string | null }) {
+export async function updateContract(id: string, patch: { branchId?: string; groupId: string | null; startDate?: string; endDate: string | null; stopReason: string | null; comment?: string | null; type?: string }) {
   return act(async (u) => {
     if (!isOffice(u.role)) deny();
     const [c] = await db.select().from(s.contracts).where(eq(s.contracts.id, id));
@@ -749,16 +750,19 @@ export async function updateContract(id: string, patch: { branchId?: string; gro
       const [g] = await db.select({ branchId: s.groups.branchId }).from(s.groups).where(eq(s.groups.id, patch.groupId));
       if (!g || g.branchId !== branchId) deny("Guruh shu filialda emas");
     }
+    const type = patch.type ?? c.type;
+    if (type !== "Pullik" && type !== "Grant") deny("Shartnoma turi notoʻgʻri");
+    if (type !== c.type && !seesAll(u)) deny("Shartnoma turini faqat Admin va Bosh menejer oʻzgartiradi");
     const comment = patch.comment === undefined ? c.comment : clean(patch.comment);
     await db.transaction(async (tx) => {
-      await tx.update(s.contracts).set({ branchId, groupId: patch.groupId, startDate, endDate: patch.endDate, stopReason: patch.endDate ? patch.stopReason : null, comment, updatedBy: u.id }).where(eq(s.contracts.id, id));
+      await tx.update(s.contracts).set({ type, branchId, groupId: patch.groupId, startDate, endDate: patch.endDate, stopReason: patch.endDate ? patch.stopReason : null, comment, updatedBy: u.id }).where(eq(s.contracts.id, id));
       if (branchId !== c.branchId) {
         await tx.update(s.charges).set({ branchId }).where(eq(s.charges.contractId, id));
         await tx.update(s.payments).set({ branchId }).where(eq(s.payments.contractId, id));
         await tx.update(s.students).set({ branchId, updatedBy: u.id }).where(eq(s.students.id, c.studentId));
       }
     });
-    await log("contracts", id, "update", { branchId: c.branchId, groupId: c.groupId, startDate: c.startDate, endDate: c.endDate, stopReason: c.stopReason, comment: c.comment }, { ...patch, branchId, startDate, comment }, u);
+    await log("contracts", id, "update", { type: c.type, branchId: c.branchId, groupId: c.groupId, startDate: c.startDate, endDate: c.endDate, stopReason: c.stopReason, comment: c.comment }, { ...patch, type, branchId, startDate, comment }, u);
   });
 }
 

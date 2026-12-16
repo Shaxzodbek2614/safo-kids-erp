@@ -26,6 +26,7 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
   const [endDate, setEndDate] = useState(contract.endDate ?? "");
   const [stopReason, setStopReason] = useState(contract.stopReason ?? "");
   const [comment, setComment] = useState(contract.comment ?? "");
+  const [type, setType] = useState(contract.type);
   const groups = db.groups.filter((g) => g.branchId === branchId && (g.status !== "Nofaol" || g.id === contract.groupId));
   const end = active ? (endDate > TODAY ? endDate : "") : endDate || TODAY;
   const valid = Boolean(startDate) && (!end || (end >= startDate && stopReason));
@@ -43,7 +44,7 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
           <Button
             disabled={!valid}
             onClick={() => {
-              updateContract(contract.id, { branchId, groupId: groupId || null, startDate, endDate: end || null, stopReason: end ? stopReason : null, comment: comment.trim() || null });
+              updateContract(contract.id, { branchId, groupId: groupId || null, startDate, endDate: end || null, stopReason: end ? stopReason : null, comment: comment.trim() || null, type });
               onClose();
             }}
           >
@@ -53,6 +54,16 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
       }
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {seesAllBranches(session) && (
+          <Field label="Turi" className="sm:col-span-2" hint={type === "Grant" ? "Grant: har oy boshida avtomatik hisoblanma yaratilmaydi, oylik toʻlov yoʻq" : "Toʻlovli: har oy boshida filial narxi boʻyicha hisoblanma yaratiladi"}>
+            {(id) => (
+              <Select id={id} value={type} onChange={(e) => setType(e.target.value)}>
+                <option value="Pullik">Toʻlovli (Pullik)</option>
+                <option value="Grant">Grant — doimiy bepul</option>
+              </Select>
+            )}
+          </Field>
+        )}
         <Field label="Holati" className="sm:col-span-2">
           {(id) => (
             <Select id={id} value={active ? "Faol" : "Nofaol"} onChange={(e) => setActive(e.target.value === "Faol")}>

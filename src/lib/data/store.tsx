@@ -114,7 +114,7 @@ export const addLead = (l: Parameters<typeof api.addLead>[0]) => run(api.addLead
 export const setLeadStatus = (id: string, status: string, groupId?: string | null) => run(api.setLeadStatus(id, status, groupId));
 export const addDebtComment = (contractId: string, text: string) => run(api.addDebtComment(contractId, text));
 export const addLeadComment = (leadId: string, text: string) => run(api.addLeadComment(leadId, text));
-export const createContractFromLead = (leadId: string) => run(api.createContractFromLead(leadId));
+export const createContractFromLead = (leadId: string, grant = false) => run(api.createContractFromLead(leadId, grant));
 export const saveCharge = (p: Parameters<typeof api.saveCharge>[0]) => run(api.saveCharge(p));
 export async function contractCharges(contractId: string) {
   try {

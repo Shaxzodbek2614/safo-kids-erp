@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { FileSignature, MessageSquare, Pencil, Phone, Plus } from "lucide-react";
 import { addLead, addLeadComment, createContractFromLead, setLeadStatus, uploadLeadCertificate, useDb } from "@/lib/data/store";
-import { branchScope, groupLabel, lookups, studentName, TODAY } from "@/lib/data/calc";
+import { branchScope, groupLabel, lookups, seesAllBranches, studentName, TODAY } from "@/lib/data/calc";
 import { ADDRESSES, LEAD_STATUSES, type Lead, type LeadStatus } from "@/lib/data/types";
 import { cn, date, phone, phoneDigits } from "@/lib/format";
 import { PersonForm } from "@/components/person-form";
@@ -122,12 +122,13 @@ export default function LeadsPage() {
 }
 
 function LeadDetail({ lead, onClose }: { lead: Lead; onClose: () => void }) {
-  const { db } = useDb();
+  const { db, session } = useDb();
   const L = lookups(db);
   const router = useRouter();
   const [note, setNote] = useState("");
   const [needsCertificate, setNeedsCertificate] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [grant, setGrant] = useState(false);
   const student = L.student.get(lead.studentId);
   const comments = db.leadComments.filter((c) => c.leadId === lead.id);
   const contract = db.contracts.find((c) => c.studentId === lead.studentId);
@@ -163,15 +164,23 @@ function LeadDetail({ lead, onClose }: { lead: Lead; onClose: () => void }) {
             <FileSignature size={16} aria-hidden="true" /> Shartnomani ochish
           </Button>
         ) : lead.status.startsWith("5") ? (
-          <Button
-            disabled={!lead.groupId || !lead.certificate}
-            onClick={async () => {
-              const id = await createContractFromLead(lead.id);
-              if (id) router.push(`/shartnomalar/korish?id=${id}`);
-            }}
-          >
-            <FileSignature size={16} aria-hidden="true" /> Shartnoma tuzish
-          </Button>
+          <>
+            {seesAllBranches(session) && (
+              <label className="mr-auto flex items-center gap-2 text-sm font-semibold">
+                <input type="checkbox" checked={grant} onChange={(e) => setGrant(e.target.checked)} className="size-4" />
+                Grant (doimiy bepul)
+              </label>
+            )}
+            <Button
+              disabled={!lead.groupId || !lead.certificate}
+              onClick={async () => {
+                const id = await createContractFromLead(lead.id, grant);
+                if (id) router.push(`/shartnomalar/korish?id=${id}`);
+              }}
+            >
+              <FileSignature size={16} aria-hidden="true" /> Shartnoma tuzish
+            </Button>
+          </>
         ) : (
           <Button variant="secondary" onClick={onClose}>
             Yopish
