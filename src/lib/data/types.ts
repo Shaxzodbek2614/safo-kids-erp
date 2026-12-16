@@ -253,8 +253,11 @@ export interface DailyPayment {
   accountId: ID;
   nonCashStatus: string | null;
   comment: string | null;
+  nonCashConfirmedBy: string | null;
   createdBy: ID | null;
   createdAt: string;
+  updatedAt: string | null;
+  updatedBy: ID | null;
 }
 
 export interface DiscountType {

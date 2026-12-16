@@ -83,3 +83,12 @@ export function phoneDigits(v: string): string {
   if (d.length > 9 && d.startsWith("998")) d = d.slice(3);
   return d.slice(0, 9);
 }
+
+/** "yyyy-mm-dd hh:mm:ss" stored in UTC, shown in Tashkent time. */
+export function stamp(v: string | null) {
+  if (!v) return "—";
+  const d = new Date(`${v.replace(" ", "T").slice(0, 19)}Z`);
+  if (Number.isNaN(d.getTime())) return v;
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.day}.${p.month}.${p.year} ${p.hour}:${p.minute}:${p.second}`;
+}

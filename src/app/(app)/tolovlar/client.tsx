@@ -8,7 +8,7 @@ import { addPayment, contractCharges, deletePayment, updatePayment, useDb } from
 import { canEditPayments, paymentCashTypes } from "@/lib/data/permissions";
 import { awaitsNonCash, branchScope, contractStatus, dailyAccountIds, financeIndex, lookups, seesAllBranches, studentName, THIS_MONTH, THIS_YEAR, TODAY } from "@/lib/data/calc";
 import { CASH_LABEL, type CashType, type Payment } from "@/lib/data/types";
-import { MONTHS, date, money, weekdayLong } from "@/lib/format";
+import { MONTHS, date, money, stamp, weekdayLong } from "@/lib/format";
 import { Badge, Button, Card, Field, IconButton, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Tabs, Td, Textarea, Th } from "@/components/ui";
 import { DailyPayments } from "./daily";
 import { ExcelButton } from "@/components/excel-button";
@@ -248,15 +248,6 @@ function PaymentsPage({ month, tabs }: { month: number; tabs: React.ReactNode })
       )}
     </>
   );
-}
-
-/** "yyyy-mm-dd hh:mm:ss" stored in UTC, shown in Tashkent time. */
-function stamp(v: string | null) {
-  if (!v) return "—";
-  const d = new Date(`${v.replace(" ", "T").slice(0, 19)}Z`);
-  if (Number.isNaN(d.getTime())) return v;
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).formatToParts(d).map((x) => [x.type, x.value]));
-  return `${p.day}.${p.month}.${p.year} ${p.hour}:${p.minute}:${p.second}`;
 }
 
 /** Everything about one payment, as AppSheet's "Toʻlov tafsilotlari". */

@@ -121,8 +121,11 @@ const dailyCols = {
   accountId: s.dailyPayments.accountId,
   nonCashStatus: s.dailyPayments.nonCashStatus,
   comment: s.dailyPayments.comment,
+  nonCashConfirmedBy: s.dailyPayments.nonCashConfirmedBy,
   createdBy: s.dailyPayments.createdBy,
   createdAt: s.dailyPayments.createdAt,
+  updatedAt: s.dailyPayments.updatedAt,
+  updatedBy: s.dailyPayments.updatedBy,
 };
 
 const paymentCols = {

@@ -7,7 +7,7 @@ import { addDailyPayment, deleteDailyPayment, updateDailyPayment, useDb } from "
 import { canEditPayments, paymentCashTypes } from "@/lib/data/permissions";
 import { awaitsNonCash, branchScope, lookups, seesAllBranches, THIS_MONTH, THIS_YEAR, TODAY } from "@/lib/data/calc";
 import { CASH_LABEL, type DailyPayment, type DB, type Session } from "@/lib/data/types";
-import { MONTHS, date, money } from "@/lib/format";
+import { MONTHS, date, money, stamp } from "@/lib/format";
 import { Badge, Button, Card, Empty, Field, IconButton, Input, Modal, PageHeader, Select, Stat, Table, Td, Textarea, Th } from "@/components/ui";
 import { ExcelButton } from "@/components/excel-button";
 
@@ -25,6 +25,7 @@ export function DailyPayments({ month, tabs }: { month: number; tabs: React.Reac
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<DailyPayment | null>(null);
   const [removing, setRemoving] = useState<DailyPayment | null>(null);
+  const [viewing, setViewing] = useState<DailyPayment | null>(null);
   const canAdd = addableBranches(db, session).length > 0;
   const canEdit = canEditPayments(session.role);
 
@@ -88,7 +89,7 @@ export function DailyPayments({ month, tabs }: { month: number; tabs: React.Reac
             </thead>
             <tbody>
               {rows.map((p) => (
-                <tr key={p.id} className="hover:bg-surface-2">
+                <tr key={p.id} className="cursor-pointer hover:bg-surface-2" onClick={() => setViewing(p)}>
                   <Td className="text-muted">{date(p.date)}</Td>
                   <Td>{L.branch.get(p.branchId)?.name}</Td>
                   <Td right className="font-semibold">
@@ -105,10 +106,23 @@ export function DailyPayments({ month, tabs }: { month: number; tabs: React.Reac
                   <Td className="text-muted">{L.user.get(p.createdBy)?.fullName}</Td>
                   {canEdit && (
                     <Td className="text-right">
-                      <IconButton label="Tahrirlash" onClick={() => setEditing(p)}>
+                      <IconButton
+                        label="Tahrirlash"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditing(p);
+                        }}
+                      >
                         <Pencil size={16} aria-hidden="true" />
                       </IconButton>
-                      <IconButton label="Oʻchirish" className="hover:text-danger" onClick={() => setRemoving(p)}>
+                      <IconButton
+                        label="Oʻchirish"
+                        className="hover:text-danger"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRemoving(p);
+                        }}
+                      >
                         <Trash2 size={16} aria-hidden="true" />
                       </IconButton>
                     </Td>
@@ -121,6 +135,7 @@ export function DailyPayments({ month, tabs }: { month: number; tabs: React.Reac
       </Card>
 
       {adding && <DailyForm onClose={() => setAdding(false)} />}
+      {viewing && <DailyDetails payment={viewing} onClose={() => setViewing(null)} />}
       {editing && <DailyForm key={editing.id} payment={editing} onClose={() => setEditing(null)} />}
       {removing && (
         <Modal
@@ -235,6 +250,49 @@ function DailyForm({ payment, onClose }: { payment?: DailyPayment; onClose: () =
           {(id) => <Textarea id={id} value={comment} onChange={(e) => setComment(e.target.value)} />}
         </Field>
       </div>
+    </Modal>
+  );
+}
+
+/** Everything about one day-visitor payment. */
+function DailyDetails({ payment: p, onClose }: { payment: DailyPayment; onClose: () => void }) {
+  const { db } = useDb();
+  const L = lookups(db);
+  const user = (id: string | null) => (id ? (L.user.get(id)?.fullName ?? "—") : "—");
+  const rows: [string, React.ReactNode][] = [
+    ["Filial", L.branch.get(p.branchId)?.name ?? "—"],
+    ["Sana", date(p.date)],
+    ["Toʻlov miqdori", <span key="a" className="num">{money(p.amount)}</span>],
+    ["Pul shakli", CASH_LABEL[p.cashType] ?? "—"],
+    ...(p.cashType !== "Cash" ? ([["Naqdsiz tasdiq statusi", p.nonCashStatus ?? "—"], ["Tasdiqladi", p.nonCashConfirmedBy ?? "—"]] as [string, React.ReactNode][]) : []),
+    ["Qoʻshimcha izoh", p.comment || "—"],
+    ["Hisob", L.account.get(p.accountId)?.name ?? "—"],
+    ["Yil", p.year],
+    ["Oy", MONTHS[p.month - 1]],
+    ["Qoʻshilgan vaqt", stamp(p.createdAt)],
+    ["Qoʻshdi", user(p.createdBy)],
+    ["Oxirgi oʻzgarish", stamp(p.updatedAt)],
+    ["Oxirgi oʻzgartirdi", user(p.updatedBy)],
+  ];
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Kunlik toʻlov tafsilotlari"
+      footer={
+        <Button variant="secondary" onClick={onClose}>
+          Yopish
+        </Button>
+      }
+    >
+      <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-3 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-muted">{k}</dt>
+            <dd className="font-semibold">{v}</dd>
+          </div>
+        ))}
+      </dl>
     </Modal>
   );
 }
