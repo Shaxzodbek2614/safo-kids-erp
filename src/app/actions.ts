@@ -717,7 +717,8 @@ export async function createContractFromLead(leadId: string) {
     await db.transaction(async (tx) => {
       await tx.insert(s.contracts).values({ id, branchId: l.branchId, studentId: l.studentId, groupId: l.groupId, number: Number(n) + 1, startDate: l.demoDate ?? today, fatherName: l.fatherName, motherName: l.motherName, fatherPhone: l.fatherPhone, motherPhone: l.motherPhone, address: l.address, hasCertificate: true, certificate: l.certificate, createdBy: u.id });
       const { year, month } = period(today);
-      const [price] = await tx.select().from(s.coursePrices).where(and(eq(s.coursePrices.branchId, l.branchId), eq(s.coursePrices.year, year), eq(s.coursePrices.month, month)));
+      // No price for this month yet: use the branch's latest earlier one, as the monthly worker does.
+      const [price] = await tx.select().from(s.coursePrices).where(and(eq(s.coursePrices.branchId, l.branchId), sql`${s.coursePrices.year} * 12 + ${s.coursePrices.month} <= ${year * 12 + month}`)).orderBy(desc(s.coursePrices.year), desc(s.coursePrices.month)).limit(1);
       if (price) await tx.insert(s.charges).values({ id: newId(), contractId: id, branchId: l.branchId, year, month, basePrice: price.price, createdBy: u.id });
       await tx.update(s.leads).set({ status: LEAD_STATUSES[4], updatedBy: u.id }).where(eq(s.leads.id, leadId));
       await tx.insert(s.leadEvents).values({ leadId, kind: "contract", fromStatus: l.status, toStatus: LEAD_STATUSES[4], contractId: id, createdBy: u.id });

@@ -9,7 +9,10 @@ export async function createMonthlyCharges(year: number, month: number) {
   const rows = await db.execute<{ id: string; branch_id: string; price: string | null; discount: string | null; reason: string | null }>(sql`
     select c.id, c.branch_id, p.price, last.discount, last.discount_reason as reason
     from contracts c
-    left join course_prices p on p.branch_id = c.branch_id and p.year = ${year} and p.month = ${month}
+    left join lateral (
+      -- No price entered for this month yet: keep charging the branch's latest earlier price.
+      select price from course_prices cp where cp.branch_id = c.branch_id and cp.year * 12 + cp.month <= ${year * 12 + month} order by cp.year desc, cp.month desc limit 1
+    ) p on true
     left join lateral (
       select discount, discount_reason from charges x where x.contract_id = c.id order by x.year desc, x.month desc limit 1
     ) last on true
