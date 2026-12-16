@@ -8,7 +8,7 @@ import path from "node:path";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db, schema as s } from "@/db";
-import { canEditPayments, canMarkStaff, canSeeExternalFlow, canSeeInternalFlow, canSetSalaryRates, paymentCashTypes } from "@/lib/data/permissions";
+import { canEditPayments, canMarkStaff, canSetContractTerms, canSeeExternalFlow, canSeeInternalFlow, canSetSalaryRates, paymentCashTypes } from "@/lib/data/permissions";
 import { LEAD_STATUSES, ROLES, STATUSES, type ActionResult, type FileRef, type LeadStatus, type Role, type TelegramReport } from "@/lib/data/types";
 import { createMonthlyCharges } from "@/lib/server/charges";
 import { allowedBranches, allowedGroupIds, seesAll } from "@/lib/server/load";
@@ -706,7 +706,7 @@ export async function uploadContractCertificate(contractId: string, form: FormDa
 
 export async function createContractFromLead(leadId: string, grant = false) {
   return act(async (u): Promise<string> => {
-    if (grant && !seesAll(u)) deny("Grant belgilash faqat Admin va Bosh menejerga ruxsat etiladi");
+    if (grant && !canSetContractTerms(u.role)) deny("Grant belgilashga ruxsat yoʻq");
     const l = await ownLead(u, leadId);
     if (!l.groupId) deny("Avval guruh tanlang");
     if (!l.certificate) deny("Avval tugʻilganlik guvohnomasini yuklang");
@@ -752,12 +752,12 @@ export async function updateContract(id: string, patch: { branchId?: string; gro
     }
     const type = patch.type ?? c.type;
     if (type !== "Pullik" && type !== "Grant") deny("Shartnoma turi notoʻgʻri");
-    if (type !== c.type && !seesAll(u)) deny("Shartnoma turini faqat Admin va Bosh menejer oʻzgartiradi");
+    if (type !== c.type && !canSetContractTerms(u.role)) deny("Shartnoma turini oʻzgartirishga ruxsat yoʻq");
     // Standing monthly discount: manager-only, applied (already approved) to this month and the following ones.
     const fixedDiscount = patch.fixedDiscount === undefined ? c.fixedDiscount : whole(Math.round(Number(patch.fixedDiscount) || 0), 0, 100_000_000, "Chegirma");
     const fixedReason = fixedDiscount > 0 ? (patch.fixedDiscountReason === undefined ? c.fixedDiscountReason : clean(patch.fixedDiscountReason)) : null;
     const fixedChanged = fixedDiscount !== c.fixedDiscount || fixedReason !== c.fixedDiscountReason;
-    if (fixedChanged && !seesAll(u)) deny("Doimiy chegirmani faqat Admin va Bosh menejer belgilaydi");
+    if (fixedChanged && !canSetContractTerms(u.role)) deny("Doimiy chegirma belgilashga ruxsat yoʻq");
     if (fixedDiscount > 0 && !fixedReason) deny("Chegirma sababini yozing");
     const comment = patch.comment === undefined ? c.comment : clean(patch.comment);
     await db.transaction(async (tx) => {

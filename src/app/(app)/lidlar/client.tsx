@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { FileSignature, MessageSquare, Pencil, Phone, Plus } from "lucide-react";
 import { addLead, addLeadComment, createContractFromLead, setLeadStatus, uploadLeadCertificate, useDb } from "@/lib/data/store";
-import { branchScope, groupLabel, lookups, seesAllBranches, studentName, TODAY } from "@/lib/data/calc";
+import { canSetContractTerms } from "@/lib/data/permissions";
+import { branchScope, groupLabel, lookups, studentName, TODAY } from "@/lib/data/calc";
 import { ADDRESSES, LEAD_STATUSES, type Lead, type LeadStatus } from "@/lib/data/types";
 import { cn, date, phone, phoneDigits } from "@/lib/format";
 import { PersonForm } from "@/components/person-form";
@@ -165,7 +166,7 @@ function LeadDetail({ lead, onClose }: { lead: Lead; onClose: () => void }) {
           </Button>
         ) : lead.status.startsWith("5") ? (
           <>
-            {seesAllBranches(session) && (
+            {canSetContractTerms(session.role) && (
               <label className="mr-auto flex items-center gap-2 text-sm font-semibold">
                 <input type="checkbox" checked={grant} onChange={(e) => setGrant(e.target.checked)} className="size-4" />
                 Grant (doimiy bepul)

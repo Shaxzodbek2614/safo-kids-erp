@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BadgePercent, ExternalLink, Pencil, Phone, Plus, Printer, UserPen } from "lucide-react";
 import { contractCharges, saveCharge, updateContract, useDb } from "@/lib/data/store";
-import { paymentCashTypes } from "@/lib/data/permissions";
+import { canSetContractTerms, paymentCashTypes } from "@/lib/data/permissions";
 import { contractStatus, financeIndex, groupLabel, lookups, seesAllBranches, studentName, TODAY } from "@/lib/data/calc";
 import { STOP_REASONS, type Contract, type ContractStatus } from "@/lib/data/types";
 import { MONTHS, cn, date, money, phone } from "@/lib/format";
@@ -47,7 +47,7 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
           <Button
             disabled={!valid}
             onClick={() => {
-              updateContract(contract.id, { branchId, groupId: groupId || null, startDate, endDate: end || null, stopReason: end ? stopReason : null, comment: comment.trim() || null, type, ...(seesAllBranches(session) ? { fixedDiscount: fixedNum, fixedDiscountReason: fixedNum > 0 ? fixedReason.trim() : null } : {}) });
+              updateContract(contract.id, { branchId, groupId: groupId || null, startDate, endDate: end || null, stopReason: end ? stopReason : null, comment: comment.trim() || null, type, ...(canSetContractTerms(session.role) ? { fixedDiscount: fixedNum, fixedDiscountReason: fixedNum > 0 ? fixedReason.trim() : null } : {}) });
               onClose();
             }}
           >
@@ -57,7 +57,7 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
       }
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {seesAllBranches(session) && (
+        {canSetContractTerms(session.role) && (
           <Field label="Turi" className="sm:col-span-2" hint={type === "Grant" ? "Grant: har oy boshida avtomatik hisoblanma yaratilmaydi, oylik toʻlov yoʻq" : "Toʻlovli: har oy boshida filial narxi boʻyicha hisoblanma yaratiladi"}>
             {(id) => (
               <Select id={id} value={type} onChange={(e) => setType(e.target.value)}>
@@ -67,7 +67,7 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
             )}
           </Field>
         )}
-        {seesAllBranches(session) && type !== "Grant" && (
+        {canSetContractTerms(session.role) && type !== "Grant" && (
           <>
             <Field label="Doimiy chegirma (oyiga, soʻm)" hint="Har oy boshida avtomatik, tasdiqlangan holda qoʻllanadi. Joriy va keyingi oylarga ham tushadi. Boʻsh = chegirma yoʻq">
               {(id) => <Input id={id} inputMode="numeric" value={fixed} onChange={(e) => setFixed(e.target.value.replace(/\D/g, ""))} placeholder="Masalan, 100000" />}

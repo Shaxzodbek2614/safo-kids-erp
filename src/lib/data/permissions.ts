@@ -22,3 +22,6 @@ export const canSeeInternalFlow = (r: Role) => !ADMINS.includes(r);
 export const canSeeExternalFlow = (r: Role) => r === "Bosh menejer";
 export const canMarkStaff = (r: Role) => r === "Administrator+Hisobchi" || r === "Bosh menejer";
 export const canSetSalaryRates = (r: Role) => r === "Bosh menejer";
+
+/** Marking a contract Grant and giving it a standing discount. */
+export const canSetContractTerms = (r: Role) => r === "Admin" || r === "Bosh menejer" || r === "Administrator+Hisobchi";
