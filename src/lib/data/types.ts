@@ -183,6 +183,8 @@ export interface Contract {
   hasCertificate: boolean;
   certificate: FileRef | null;
   comment?: string | null;
+  fixedDiscount: number;
+  fixedDiscountReason: string | null;
   createdAt: string;
 }
 

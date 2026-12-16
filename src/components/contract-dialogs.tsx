@@ -27,9 +27,12 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
   const [stopReason, setStopReason] = useState(contract.stopReason ?? "");
   const [comment, setComment] = useState(contract.comment ?? "");
   const [type, setType] = useState(contract.type);
+  const [fixed, setFixed] = useState(contract.fixedDiscount ? String(contract.fixedDiscount) : "");
+  const [fixedReason, setFixedReason] = useState(contract.fixedDiscountReason ?? "");
   const groups = db.groups.filter((g) => g.branchId === branchId && (g.status !== "Nofaol" || g.id === contract.groupId));
   const end = active ? (endDate > TODAY ? endDate : "") : endDate || TODAY;
-  const valid = Boolean(startDate) && (!end || (end >= startDate && stopReason));
+  const fixedNum = Number(fixed.replace(/\D/g, "")) || 0;
+  const valid = Boolean(startDate) && (!end || (end >= startDate && stopReason)) && (fixedNum === 0 || fixedReason.trim().length > 0);
 
   return (
     <Modal
@@ -44,7 +47,7 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
           <Button
             disabled={!valid}
             onClick={() => {
-              updateContract(contract.id, { branchId, groupId: groupId || null, startDate, endDate: end || null, stopReason: end ? stopReason : null, comment: comment.trim() || null, type });
+              updateContract(contract.id, { branchId, groupId: groupId || null, startDate, endDate: end || null, stopReason: end ? stopReason : null, comment: comment.trim() || null, type, ...(seesAllBranches(session) ? { fixedDiscount: fixedNum, fixedDiscountReason: fixedNum > 0 ? fixedReason.trim() : null } : {}) });
               onClose();
             }}
           >
@@ -63,6 +66,14 @@ export function EditContract({ contract, onClose }: { contract: Contract; onClos
               </Select>
             )}
           </Field>
+        )}
+        {seesAllBranches(session) && type !== "Grant" && (
+          <>
+            <Field label="Doimiy chegirma (oyiga, soʻm)" hint="Har oy boshida avtomatik, tasdiqlangan holda qoʻllanadi. Joriy va keyingi oylarga ham tushadi. Boʻsh = chegirma yoʻq">
+              {(id) => <Input id={id} inputMode="numeric" value={fixed} onChange={(e) => setFixed(e.target.value.replace(/\D/g, ""))} placeholder="Masalan, 100000" />}
+            </Field>
+            <Field label="Chegirma sababi">{(id) => <Input id={id} value={fixedReason} onChange={(e) => setFixedReason(e.target.value)} disabled={fixedNum === 0} className={cn(fixedNum > 0 && !fixedReason.trim() && "border-warning")} />}</Field>
+          </>
         )}
         <Field label="Holati" className="sm:col-span-2">
           {(id) => (

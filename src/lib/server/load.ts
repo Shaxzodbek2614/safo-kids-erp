@@ -95,6 +95,8 @@ const contractFull = {
   hasCertificate: s.contracts.hasCertificate,
   certificate: s.contracts.certificate,
   comment: s.contracts.comment,
+  fixedDiscount: s.contracts.fixedDiscount,
+  fixedDiscountReason: s.contracts.fixedDiscountReason,
   createdAt: s.contracts.createdAt,
 };
 const chargeCols = {

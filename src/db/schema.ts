@@ -204,6 +204,9 @@ export const contracts = pgTable(
     hasCertificate: boolean("has_certificate").notNull().default(false),
     certificate: jsonb("certificate").$type<FileRef | null>(),
     comment: text("comment"),
+    /** Standing monthly discount: every new month starts with it, already approved. */
+    fixedDiscount: money("fixed_discount"),
+    fixedDiscountReason: text("fixed_discount_reason"),
     ...audit,
   },
   (t) => [index("contracts_branch").on(t.branchId), index("contracts_group").on(t.groupId), index("contracts_student").on(t.studentId)],

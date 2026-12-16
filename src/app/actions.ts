@@ -728,7 +728,7 @@ export async function createContractFromLead(leadId: string, grant = false) {
   });
 }
 
-export async function updateContract(id: string, patch: { branchId?: string; groupId: string | null; startDate?: string; endDate: string | null; stopReason: string | null; comment?: string | null; type?: string }) {
+export async function updateContract(id: string, patch: { branchId?: string; groupId: string | null; startDate?: string; endDate: string | null; stopReason: string | null; comment?: string | null; type?: string; fixedDiscount?: number; fixedDiscountReason?: string | null }) {
   return act(async (u) => {
     if (!isOffice(u.role)) deny();
     const [c] = await db.select().from(s.contracts).where(eq(s.contracts.id, id));
@@ -753,16 +753,35 @@ export async function updateContract(id: string, patch: { branchId?: string; gro
     const type = patch.type ?? c.type;
     if (type !== "Pullik" && type !== "Grant") deny("Shartnoma turi notoʻgʻri");
     if (type !== c.type && !seesAll(u)) deny("Shartnoma turini faqat Admin va Bosh menejer oʻzgartiradi");
+    // Standing monthly discount: manager-only, applied (already approved) to this month and the following ones.
+    const fixedDiscount = patch.fixedDiscount === undefined ? c.fixedDiscount : whole(Math.round(Number(patch.fixedDiscount) || 0), 0, 100_000_000, "Chegirma");
+    const fixedReason = fixedDiscount > 0 ? (patch.fixedDiscountReason === undefined ? c.fixedDiscountReason : clean(patch.fixedDiscountReason)) : null;
+    const fixedChanged = fixedDiscount !== c.fixedDiscount || fixedReason !== c.fixedDiscountReason;
+    if (fixedChanged && !seesAll(u)) deny("Doimiy chegirmani faqat Admin va Bosh menejer belgilaydi");
+    if (fixedDiscount > 0 && !fixedReason) deny("Chegirma sababini yozing");
     const comment = patch.comment === undefined ? c.comment : clean(patch.comment);
     await db.transaction(async (tx) => {
-      await tx.update(s.contracts).set({ type, branchId, groupId: patch.groupId, startDate, endDate: patch.endDate, stopReason: patch.endDate ? patch.stopReason : null, comment, updatedBy: u.id }).where(eq(s.contracts.id, id));
+      if (fixedChanged) {
+        const now = period(todayIso());
+        const from = now.year * 12 + now.month;
+        await tx
+          .update(s.charges)
+          .set({
+            discount: sql`least(${fixedDiscount}::bigint, ${s.charges.basePrice})`,
+            discountReason: fixedReason,
+            discountStatus: fixedDiscount > 0 ? "Tasdiqlandi" : null,
+            updatedBy: u.id,
+          })
+          .where(and(eq(s.charges.contractId, id), sql`${s.charges.year} * 12 + ${s.charges.month} >= ${from}`));
+      }
+      await tx.update(s.contracts).set({ type, fixedDiscount, fixedDiscountReason: fixedReason, branchId, groupId: patch.groupId, startDate, endDate: patch.endDate, stopReason: patch.endDate ? patch.stopReason : null, comment, updatedBy: u.id }).where(eq(s.contracts.id, id));
       if (branchId !== c.branchId) {
         await tx.update(s.charges).set({ branchId }).where(eq(s.charges.contractId, id));
         await tx.update(s.payments).set({ branchId }).where(eq(s.payments.contractId, id));
         await tx.update(s.students).set({ branchId, updatedBy: u.id }).where(eq(s.students.id, c.studentId));
       }
     });
-    await log("contracts", id, "update", { type: c.type, branchId: c.branchId, groupId: c.groupId, startDate: c.startDate, endDate: c.endDate, stopReason: c.stopReason, comment: c.comment }, { ...patch, type, branchId, startDate, comment }, u);
+    await log("contracts", id, "update", { type: c.type, fixedDiscount: c.fixedDiscount, branchId: c.branchId, groupId: c.groupId, startDate: c.startDate, endDate: c.endDate, stopReason: c.stopReason, comment: c.comment }, { ...patch, type, fixedDiscount, branchId, startDate, comment }, u);
   });
 }
 
