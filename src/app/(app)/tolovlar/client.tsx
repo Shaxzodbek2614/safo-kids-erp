@@ -396,7 +396,7 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
   const scope = branchScope(db, session);
   const L = lookups(db);
   const fin = financeIndex(db);
-  const contracts = db.contracts.filter((c) => scope.includes(c.branchId) && contractStatus(c) !== "Rejada");
+  const contracts = db.contracts.filter((c) => scope.includes(c.branchId) && contractStatus(c) === "Faol");
   const [contractId, setContractId] = useState(initialContract ?? "");
   const [search, setSearch] = useState("");
   const [amount, setAmount] = useState("");
@@ -411,7 +411,10 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
   const oldest = new Date(Date.parse(TODAY) - (seesAllBranches(session) ? 366 : 31) * 86_400_000).toISOString().slice(0, 10);
   const dayOk = payDay >= oldest && payDay <= TODAY;
 
-  const c = L.contract.get(contractId);
+  // A closed contract takes no payments, also when it arrives through the link.
+  const picked = L.contract.get(contractId);
+  const closed = picked && contractStatus(picked) === "Nofaol" ? picked : undefined;
+  const c = closed ? undefined : picked;
   // Which month the money is for: old debts can be paid off, as in AppSheet.
   // Kept with the contract they belong to, so switching contracts needs no reset.
   const [loaded, setLoaded] = useState<{ id: string; lines: Awaited<ReturnType<typeof contractCharges>> } | null>(null);
@@ -492,6 +495,11 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
       }
     >
       <div className="flex flex-col gap-4">
+        {closed && (
+          <p role="alert" className="rounded-xl border border-danger/30 bg-surface-2 p-3 text-sm text-danger">
+            {studentName(L, closed.studentId)} · № {closed.number}: shartnoma nofaol, toʻlov kiritib boʻlmaydi.
+          </p>
+        )}
         {c ? (
           <div className="flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary-soft p-3">
             <div className="text-sm">

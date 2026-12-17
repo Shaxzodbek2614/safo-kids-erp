@@ -72,7 +72,7 @@ export function groupLabel(l: Lookups, groupId: string | null) {
 }
 
 // ── Contracts ────────────────────────────────────────────────────────────
-export function contractStatus(c: Contract, today = TODAY): ContractStatus {
+export function contractStatus(c: Pick<Contract, "startDate" | "endDate">, today = TODAY): ContractStatus {
   if (c.startDate > today) return "Rejada";
   // Closing a contract sets its end to the day it is closed, so that day already counts as closed.
   if (c.endDate && c.endDate <= today) return "Nofaol";

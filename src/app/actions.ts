@@ -15,6 +15,7 @@ import { allowedBranches, allowedGroupIds, seesAll } from "@/lib/server/load";
 import { hashPassword } from "@/lib/server/password";
 import { login, loginWithTelegram, logout, requireUser, type SessionUser } from "@/lib/server/session";
 import { todayIso } from "@/lib/today";
+import { contractStatus } from "@/lib/data/calc";
 import { phoneDigits } from "@/lib/format";
 
 class Denied extends Error {}
@@ -103,6 +104,7 @@ export async function addPayment(p: { contractId: string; amount: number; cashTy
     const [c] = await db.select().from(s.contracts).where(eq(s.contracts.id, p.contractId));
     if (!c) deny("Shartnoma topilmadi");
     await inScope(u, c.branchId);
+    if (contractStatus(c, todayIso()) === "Nofaol") deny("Shartnoma nofaol: toʻlov kiritib boʻlmaydi");
     const [acc] = await db.select().from(s.accounts).where(eq(s.accounts.id, p.accountId));
     if (!acc || acc.cashType !== p.cashType) deny("Hisob notoʻgʻri");
     if (!acc.responsibles.includes(u.id)) deny("Bu hisobga masʼul emassiz");
