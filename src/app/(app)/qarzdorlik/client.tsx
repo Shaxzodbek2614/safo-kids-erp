@@ -190,7 +190,7 @@ export default function DebtsPage() {
                       <Button size="sm" variant="secondary" onClick={() => setDiscountId(c.id)}>
                         <BadgePercent size={15} aria-hidden="true" /> Oylik summa
                       </Button>
-                      {contractStatus(c) !== "Nofaol" && paymentCashTypes(session.role, session.userId, db.accounts).length > 0 && (
+                      {(contractStatus(c) !== "Nofaol" || (fin.get(c.id)?.debt ?? 0) > 0) && paymentCashTypes(session.role, session.userId, db.accounts).length > 0 && (
                         <LinkButton href={`/tolovlar?yangi=1&shartnoma=${c.id}`} size="sm" variant="secondary">
                           Toʻlov
                         </LinkButton>

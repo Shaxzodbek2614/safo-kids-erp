@@ -315,7 +315,7 @@ export function ContractCard({ contract: c, onClose }: { contract: Contract; onC
   const f = financeIndex(db).get(c.id);
   const st = contractStatus(c);
   const s = L.student.get(c.studentId);
-  const canPay = st !== "Nofaol" && paymentCashTypes(session.role, session.userId, db.accounts).length > 0;
+  const canPay = (st !== "Nofaol" || (f?.debt ?? 0) > 0) && paymentCashTypes(session.role, session.userId, db.accounts).length > 0;
 
   if (view === "edit") return <EditContract contract={c} onClose={onClose} />;
   if (view === "person" && s) return <PersonForm student={s} contact={c} onClose={onClose} />;

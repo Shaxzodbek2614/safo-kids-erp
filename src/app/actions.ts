@@ -9,14 +9,14 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db, schema as s } from "@/db";
 import { canEditPayments, canMarkStaff, canSetContractTerms, canSeeExternalFlow, canSeeInternalFlow, canSetSalaryRates, paymentCashTypes } from "@/lib/data/permissions";
-import { LEAD_STATUSES, ROLES, STATUSES, type ActionResult, type FileRef, type LeadStatus, type Role, type TelegramReport } from "@/lib/data/types";
+import { LEAD_STATUSES, ROLES, STATUSES, type ActionResult, type DB, type FileRef, type LeadStatus, type Role, type TelegramReport } from "@/lib/data/types";
 import { createMonthlyCharges } from "@/lib/server/charges";
 import { allowedBranches, allowedGroupIds, seesAll } from "@/lib/server/load";
 import { hashPassword } from "@/lib/server/password";
 import { login, loginWithTelegram, logout, requireUser, type SessionUser } from "@/lib/server/session";
 import { todayIso } from "@/lib/today";
-import { contractStatus } from "@/lib/data/calc";
-import { phoneDigits } from "@/lib/format";
+import { contractStatus, financeIndex } from "@/lib/data/calc";
+import { money as formatSum, phoneDigits } from "@/lib/format";
 
 class Denied extends Error {}
 const deny = (msg = "Bu amal uchun ruxsat yoʻq"): never => {
@@ -104,7 +104,13 @@ export async function addPayment(p: { contractId: string; amount: number; cashTy
     const [c] = await db.select().from(s.contracts).where(eq(s.contracts.id, p.contractId));
     if (!c) deny("Shartnoma topilmadi");
     await inScope(u, c.branchId);
-    if (contractStatus(c, todayIso()) === "Nofaol") deny("Shartnoma nofaol: toʻlov kiritib boʻlmaydi");
+    // A closed contract may only pay off what it still owes.
+    if (contractStatus(c, todayIso()) === "Nofaol") {
+      const [charges, payments] = await Promise.all([db.select().from(s.charges).where(eq(s.charges.contractId, c.id)), db.select().from(s.payments).where(eq(s.payments.contractId, c.id))]);
+      const debt = financeIndex({ charges, payments } as unknown as DB, period(todayIso())).get(c.id)?.debt ?? 0;
+      if (debt <= 0) deny("Shartnoma nofaol: toʻlov kiritib boʻlmaydi");
+      if (money(p.amount) > debt) deny(`Shartnoma nofaol: faqat qarzigacha (${formatSum(debt)} soʻm) toʻlov qabul qilinadi`);
+    }
     const [acc] = await db.select().from(s.accounts).where(eq(s.accounts.id, p.accountId));
     if (!acc || acc.cashType !== p.cashType) deny("Hisob notoʻgʻri");
     if (!acc.responsibles.includes(u.id)) deny("Bu hisobga masʼul emassiz");

@@ -8,7 +8,7 @@ import { addPayment, contractCharges, deletePayment, updatePayment, useDb } from
 import { canEditPayments, paymentCashTypes } from "@/lib/data/permissions";
 import { awaitsNonCash, branchScope, contractStatus, dailyAccountIds, financeIndex, lookups, seesAllBranches, studentName, THIS_MONTH, THIS_YEAR, TODAY } from "@/lib/data/calc";
 import { CASH_LABEL, type CashType, type Payment } from "@/lib/data/types";
-import { MONTHS, date, money, stamp, weekdayLong } from "@/lib/format";
+import { MONTHS, cn, date, money, stamp, weekdayLong } from "@/lib/format";
 import { Badge, Button, Card, Field, IconButton, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Tabs, Td, Textarea, Th } from "@/components/ui";
 import { DailyPayments } from "./daily";
 import { ExcelButton } from "@/components/excel-button";
@@ -396,7 +396,9 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
   const scope = branchScope(db, session);
   const L = lookups(db);
   const fin = financeIndex(db);
-  const contracts = db.contracts.filter((c) => scope.includes(c.branchId) && contractStatus(c) === "Faol");
+  const debtOf = (id: string) => fin.get(id)?.debt ?? 0;
+  // A closed contract stays payable only while it still owes, and only up to that sum.
+  const contracts = db.contracts.filter((c) => scope.includes(c.branchId) && (contractStatus(c) === "Faol" || (contractStatus(c) === "Nofaol" && debtOf(c.id) > 0)));
   const [contractId, setContractId] = useState(initialContract ?? "");
   const [search, setSearch] = useState("");
   const [amount, setAmount] = useState("");
@@ -411,10 +413,11 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
   const oldest = new Date(Date.parse(TODAY) - (seesAllBranches(session) ? 366 : 31) * 86_400_000).toISOString().slice(0, 10);
   const dayOk = payDay >= oldest && payDay <= TODAY;
 
-  // A closed contract takes no payments, also when it arrives through the link.
   const picked = L.contract.get(contractId);
-  const closed = picked && contractStatus(picked) === "Nofaol" ? picked : undefined;
+  const inactive = picked && contractStatus(picked) === "Nofaol" ? picked : undefined;
+  const closed = inactive && debtOf(inactive.id) <= 0 ? inactive : undefined;
   const c = closed ? undefined : picked;
+  const limit = inactive && !closed ? debtOf(inactive.id) : null;
   // Which month the money is for: old debts can be paid off, as in AppSheet.
   // Kept with the contract they belong to, so switching contracts needs no reset.
   const [loaded, setLoaded] = useState<{ id: string; lines: Awaited<ReturnType<typeof contractCharges>> } | null>(null);
@@ -434,17 +437,18 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
           .map((l) => ({ ym: l.year * 12 + l.month, left: (l.discountStatus === "Tasdiqlashga" ? l.basePrice : l.basePrice - l.discount) - l.paid }))
           .filter((l) => l.left > 0 && l.ym <= now)
           .sort((p, q) => p.ym - q.ym)[0];
-        setAmount((cur) => cur || String(first?.left ?? (monthly || "")));
+        const suggested = first?.left ?? monthly;
+        setAmount((cur) => cur || String((limit === null ? suggested : Math.min(suggested || limit, limit)) || ""));
       });
     return () => {
       live = false;
     };
-  }, [contractId, monthly]);
+  }, [contractId, monthly, limit]);
   const nowYm = THIS_YEAR * 12 + THIS_MONTH;
   const owed = (lines ?? [])
     .map((l) => ({ ...l, ym: l.year * 12 + l.month, left: (l.discountStatus === "Tasdiqlashga" ? l.basePrice : l.basePrice - l.discount) - l.paid }))
     .sort((a, b) => a.ym - b.ym);
-  const months = [...owed.map((l) => ({ year: l.year, month: l.month, left: l.left })), ...(owed.some((l) => l.ym === nowYm) ? [] : [{ year: THIS_YEAR, month: THIS_MONTH, left: null as number | null }])].sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
+  const months = [...owed.filter((l) => limit === null || (l.left > 0 && l.ym <= nowYm)).map((l) => ({ year: l.year, month: l.month, left: l.left })), ...(limit !== null || owed.some((l) => l.ym === nowYm) ? [] : [{ year: THIS_YEAR, month: THIS_MONTH, left: null as number | null }])].sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
   const firstDebt = owed.find((l) => l.left > 0 && l.ym <= nowYm);
   const chosen = forYm ?? (firstDebt ? `${firstDebt.year}-${firstDebt.month}` : `${THIS_YEAR}-${THIS_MONTH}`);
   const [forYear, forMonth] = chosen.split("-").map(Number);
@@ -455,7 +459,8 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
   const account = myAccounts.find((a) => a.id === accountId) ?? myAccounts[0];
   const maxDiscount = db.discountTypes.find((d) => d.id === discountType)?.maxAmount ?? 0;
   const discountOk = !discountType || Number(discount) <= maxDiscount;
-  const valid = c && Number(amount) > 0 && account && discountOk && dayOk;
+  const overLimit = limit !== null && Number(amount) > limit;
+  const valid = c && Number(amount) > 0 && !overLimit && account && discountOk && dayOk;
   const matches = search
     ? contracts.filter((x) => `${studentName(L, x.studentId)} ${x.number}`.toLowerCase().includes(search.toLowerCase())).slice(0, 6)
     : [];
@@ -533,6 +538,7 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
                         >
                           <span>
                             <span className="font-semibold">{studentName(L, m.studentId)}</span> <span className="text-muted">№ {m.number}</span>
+                            {contractStatus(m) === "Nofaol" && <span className="ml-2 text-xs text-danger">nofaol · qarz {money(debtOf(m.id))}</span>}
                           </span>
                           <span className="text-xs text-muted">{L.branch.get(m.branchId)?.name}</span>
                         </button>
@@ -572,7 +578,7 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
                     setPick({ id: contractId, ym: e.target.value });
                     const [y, m] = e.target.value.split("-").map(Number);
                     const left = months.find((x) => x.year === y && x.month === m)?.left;
-                    if (left && left > 0) setAmount(String(left));
+                    if (left && left > 0) setAmount(String(limit === null ? left : Math.min(left, limit)));
                   }}
                 >
                   {months.map((x) => (
@@ -588,7 +594,9 @@ function NewPayment({ open, onClose, initialContract }: { open: boolean; onClose
         )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Summa (soʻm)">{(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}</Field>
+          <Field label="Summa (soʻm)" hint={limit === null ? undefined : `Shartnoma nofaol: eng koʻpi ${money(limit)}`}>
+            {(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} className={cn(overLimit && "border-danger")} />}
+          </Field>
           <Field label="Sana" hint={payDay === TODAY ? undefined : "Toʻlov shu sananing oyiga yoziladi"}>
             {(id) => <Input id={id} type="date" min={oldest} max={TODAY} value={payDay} onChange={(e) => setPayDay(e.target.value)} />}
           </Field>
