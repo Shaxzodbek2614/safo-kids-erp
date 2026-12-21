@@ -20,6 +20,10 @@ export function paymentCashTypes(r: Role, userId: string, accounts: { cashType: 
 
 export const canSeeInternalFlow = (r: Role) => !ADMINS.includes(r);
 export const canSeeExternalFlow = (r: Role) => r === "Bosh menejer";
+
+/** The head treasury is the general manager's own: its balance and movements stay hidden from everyone else (the box still shows as a transfer target). */
+export const HEAD_ACCOUNTS = ["Bosh hisob", "Kunlik bosh hisob"];
+export const canSeeHeadTreasury = (r: Role) => r === "Bosh menejer";
 export const canMarkStaff = (r: Role) => r === "Administrator+Hisobchi" || r === "Bosh menejer";
 export const canSetSalaryRates = (r: Role) => r === "Bosh menejer";
 

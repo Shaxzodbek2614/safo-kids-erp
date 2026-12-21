@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
 import { db, schema as s } from "@/db";
-import { canSeeExternalFlow, canSeeInternalFlow } from "@/lib/data/permissions";
+import { canSeeExternalFlow, canSeeHeadTreasury, canSeeInternalFlow, HEAD_ACCOUNTS } from "@/lib/data/permissions";
 import { financeIndex } from "@/lib/data/calc";
 import { OFFICE_ROLES, type Contract, type DB, type LeadStatus, type Role } from "@/lib/data/types";
 import { todayIso } from "@/lib/today";
@@ -181,7 +181,8 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
   const now = { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
   const scope = await allowedBranches(user);
   const groupIds = await allowedGroupIds(user);
-  const myAccounts = (rows: { id: string; responsibles: string[] }[]) => rows.filter((a) => seesAll(user) || a.responsibles.includes(user.id)).map((a) => a.id);
+  const myAccounts = (rows: { id: string; name: string; responsibles: string[] }[]) =>
+    rows.filter((a) => (seesAll(user) || a.responsibles.includes(user.id)) && (canSeeHeadTreasury(user.role) || !HEAD_ACCOUNTS.includes(a.name))).map((a) => a.id);
 
   const [branches, usersAll, rooms, groups, accounts, discountTypes, leadSources, allRates] = await Promise.all([
     db.select().from(s.branches),

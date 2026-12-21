@@ -4,7 +4,6 @@ import {
   BadgeCheck,
   BookOpenCheck,
   CalendarCheck,
-  ChartColumn,
   FileSignature,
   HandCoins,
   LayoutDashboard,
@@ -63,7 +62,6 @@ export const NAV: { title: string; items: NavItem[] }[] = [
     title: "Xodimlar va hisobot",
     items: [
       { href: "/oyliklar", label: "Oyliklar", icon: WalletCards, roles: BACK_OFFICE },
-      { href: "/foyda", label: "Foyda hisoboti", icon: ChartColumn, roles: TOP },
       { href: "/sozlamalar", label: "Sozlamalar", icon: Settings, roles: TOP },
     ],
   },
