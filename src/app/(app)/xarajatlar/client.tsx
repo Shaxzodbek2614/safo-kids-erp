@@ -3,24 +3,25 @@
 import { useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { addExpense, deleteExpense, updateExpense, useDb } from "@/lib/data/store";
-import { branchScope, lookups, seesAllBranches, THIS_MONTH, THIS_YEAR, TODAY } from "@/lib/data/calc";
+import { branchScope, lookups, monthLabel, monthParts, NOW_MONTH, RECENT_MONTHS, seesAllBranches, TODAY } from "@/lib/data/calc";
 import { CASH_LABEL, type CashType, type Expense } from "@/lib/data/types";
-import { MONTHS, cn, date, money } from "@/lib/format";
+import { cn, date, money } from "@/lib/format";
 import { Button, Card, CardHeader, Field, Input, Modal, PageHeader, Progress, Select, Table, Td, Textarea, Th } from "@/components/ui";
-import { ExcelButton } from "@/components/excel-button";
+import { ExcelButton, ReportButton } from "@/components/excel-button";
 
 export default function ExpensesPage() {
   const { db, session } = useDb();
   const scope = branchScope(db, session);
   const L = lookups(db);
-  const [month, setMonth] = useState(THIS_MONTH);
+  const [at, setAt] = useState(NOW_MONTH);
+  const { year, month } = monthParts(at);
   const [categoryId, setCategoryId] = useState("");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
   const canEdit = (e: Expense) => seesAllBranches(session) || e.createdBy === session.userId;
 
   const inMonth = db.expenses
-    .filter((e) => (e.branchId === null || scope.includes(e.branchId)) && e.year === THIS_YEAR && e.month === month)
+    .filter((e) => (e.branchId === null || scope.includes(e.branchId)) && e.year === year && e.month === month)
     .sort((a, b) => b.date.localeCompare(a.date));
   const rows = inMonth.filter((e) => !categoryId || e.categoryId === categoryId);
   const total = inMonth.reduce((s, e) => s + e.quantity * e.unitPrice, 0);
@@ -37,6 +38,7 @@ export default function ExpensesPage() {
         subtitle="Naqd xarajatlar Bosh hisobdan, karta xarajatlari karta hisobidan yechiladi"
         actions={
           <>
+            <ReportButton name="xarajatlar" year={year} month={month} />
             <ExcelButton name="xarajatlar" />
             <Button onClick={() => setAdding(true)}>
               <Plus size={16} aria-hidden="true" /> Xarajat qoʻshish
@@ -50,10 +52,10 @@ export default function ExpensesPage() {
             <label htmlFor="em" className="sr-only">
               Oy
             </label>
-            <Select id="em" value={month} onChange={(e) => setMonth(Number(e.target.value))} className="sm:w-44">
-              {MONTHS.slice(0, THIS_MONTH).map((m, i) => (
-                <option key={m} value={i + 1}>
-                  {m} {THIS_YEAR}
+            <Select id="em" value={at} onChange={(e) => setAt(Number(e.target.value))} className="sm:w-44">
+              {RECENT_MONTHS.map((t) => (
+                <option key={t} value={t}>
+                  {monthLabel(t)}
                 </option>
               ))}
             </Select>
@@ -116,7 +118,7 @@ export default function ExpensesPage() {
           </Table>
         </Card>
         <Card className="self-start">
-          <CardHeader title="Kategoriyalar" subtitle={`${MONTHS[month - 1]} ${THIS_YEAR}`} />
+          <CardHeader title="Kategoriyalar" subtitle={monthLabel(at)} />
           <ul className="flex flex-col gap-4 p-5">
             {byCat.map(({ c, sum }) => (
               <li key={c.id}>

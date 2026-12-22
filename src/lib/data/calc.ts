@@ -1,5 +1,6 @@
 // Calculation rules from docs/TZ.md section 6. These become SQL views later.
 import type { Charge, Contract, ContractStatus, DB, Group, SalaryRate, Session, User } from "./types";
+import { MONTHS } from "../format";
 import { recentDays, THIS_MONTH, THIS_YEAR, TODAY } from "../today";
 
 export { TODAY, THIS_MONTH, THIS_YEAR };
@@ -15,6 +16,15 @@ const monthOf = (isoDate: string) => {
   const [y, m] = isoDate.split("-").map(Number);
   return { y, m };
 };
+
+// Months as one number, year * 12 + month - 1, so pickers and ranges cross the new year.
+/** The books start in January 2026. */
+export const FIRST_MONTH = 2026 * 12;
+export const NOW_MONTH = THIS_YEAR * 12 + THIS_MONTH - 1;
+/** This month and up to eleven before it, oldest first. */
+export const RECENT_MONTHS = Array.from({ length: 12 }, (_, i) => NOW_MONTH - 11 + i).filter((t) => t >= FIRST_MONTH);
+export const monthParts = (t: number) => ({ year: Math.floor(t / 12), month: (t % 12) + 1 });
+export const monthLabel = (t: number) => `${MONTHS[t % 12]} ${Math.floor(t / 12)}`;
 
 /** A card or bank payment still waiting for its confirmation. Cash never needs one (old AppSheet rows may still carry the mark). */
 export const awaitsNonCash = (p: { cashType: string | null; nonCashStatus: string | null }) => p.cashType !== "Cash" && p.nonCashStatus === "Tasdiqlashga";
@@ -168,12 +178,12 @@ export function groupFill(db: DB, g: Group) {
 }
 
 // ── Salaries (TZ 6.5, 13) ────────────────────────────────────────────────
-/** The person's rate for a month: the latest start month up to it; of the same month, the one set last. */
+/** The person's rate for a month: the latest start month up to it; of the same month, the one set last. A rate of 0 marks where a period ended with none after it. */
 export function rateFor(db: Pick<DB, "salaryRates">, user: Pick<User, "id">, year: number, month: number): SalaryRate | null {
   const t = ym(year, month);
   let best: SalaryRate | null = null;
   for (const r of db.salaryRates) if (r.userId === user.id && ym(r.fromYear, r.fromMonth) <= t && (!best || ym(r.fromYear, r.fromMonth) >= ym(best.fromYear, best.fromMonth))) best = r;
-  return best;
+  return best?.amount ? best : null;
 }
 
 export function salaryRows(db: DB, year: number, month: number, branchIds: string[]) {
@@ -227,7 +237,7 @@ export function salaryRows(db: DB, year: number, month: number, branchIds: strin
     .map((user) => {
       const cur = monthFor(user, year, month);
       let prev = 0;
-      for (let t = ym(THIS_YEAR, 1); t < ym(year, month); t++) {
+      for (let t = ym(2026, 1); t < ym(year, month); t++) {
         const y = Math.floor((t - 1) / 12);
         const x = monthFor(user, y, t - y * 12);
         prev += x.total - x.given;
