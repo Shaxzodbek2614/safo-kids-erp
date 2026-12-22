@@ -253,8 +253,15 @@ export async function loadData(user: SessionUser, parts: Part[], opts: LoadOptio
     const rows = await db.select({ id: s.leads.id, branchId: s.leads.branchId, sourceId: s.leads.sourceId, status: s.leads.status }).from(s.leads).where(inArray(s.leads.branchId, scope));
     data.leads = rows as DB["leads"];
   } else if (has("leads")) {
-    const leads = await db.select().from(s.leads).where(inArray(s.leads.branchId, scope));
-    data.leads = leads.map((l) => ({ ...l, status: l.status as LeadStatus, certificate: l.certificate ?? null }));
+    const [leads, past] = await Promise.all([
+      db.select().from(s.leads).where(inArray(s.leads.branchId, scope)),
+      db.select({ leadId: s.leadEvents.leadId, from: s.leadEvents.fromStatus, to: s.leadEvents.toStatus }).from(s.leadEvents),
+    ]);
+    // Steps 6 and 7 are ways out, not progress.
+    const step = (status: string | null) => (status && "345".includes(status[0]) ? Number(status[0]) : 0);
+    const reached = new Map<string, number>();
+    for (const e of past) reached.set(e.leadId, Math.max(reached.get(e.leadId) ?? 0, step(e.from), step(e.to)));
+    data.leads = leads.map((l) => ({ ...l, status: l.status as LeadStatus, certificate: l.certificate ?? null, reached: Math.max(step(l.status), reached.get(l.id) ?? 0) }));
     if (has("leadComments")) {
       const lead = new Set(leads.map((l) => l.id));
       data.leadComments = (await db.select().from(s.leadComments)).filter((c) => lead.has(c.leadId));

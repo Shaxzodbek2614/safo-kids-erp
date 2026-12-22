@@ -5,11 +5,11 @@ import { useMemo, useState } from "react";
 import { FileSignature, MessageSquare, Pencil, Phone, Plus } from "lucide-react";
 import { addLead, addLeadComment, createContractFromLead, setLeadStatus, uploadLeadCertificate, useDb } from "@/lib/data/store";
 import { canSetContractTerms } from "@/lib/data/permissions";
-import { branchScope, groupLabel, lookups, studentName, TODAY } from "@/lib/data/calc";
+import { branchScope, groupLabel, lookups, monthLabel, studentName, TODAY } from "@/lib/data/calc";
 import { ADDRESSES, LEAD_STATUSES, type Lead, type LeadStatus } from "@/lib/data/types";
-import { cn, date, phone, phoneDigits } from "@/lib/format";
+import { cn, date, percent, phone, phoneDigits } from "@/lib/format";
 import { PersonForm } from "@/components/person-form";
-import { Badge, Button, Card, CertificatePreview, Empty, Field, Input, Modal, PageHeader, SearchInput, Select, Table, Tabs, Td, Textarea, Th, type Tone } from "@/components/ui";
+import { Badge, Button, Card, CertificatePreview, Empty, Field, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Td, Textarea, Th, type Tone } from "@/components/ui";
 import { ExcelButton } from "@/components/excel-button";
 
 const STATUS_TONE: Record<string, Tone> = { "1": "accent", "2": "info", "3": "primary", "4": "primary", "5": "success", "6": "neutral", "7": "neutral" };
@@ -20,19 +20,30 @@ export default function LeadsPage() {
   const scope = branchScope(db, session);
   const L = lookups(db);
   const [q, setQ] = useState("");
-  const [tab, setTab] = useState<string>("all");
+  const [stage, setStage] = useState("all");
+  const [source, setSource] = useState("");
+  const [month, setMonth] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
   const all = db.leads.filter((l) => scope.includes(l.branchId));
-  const counts = useMemo(() => {
-    const c: Record<string, number> = { all: all.length };
-    for (const l of all) c[l.status[0]] = (c[l.status[0]] ?? 0) + 1;
-    return c;
-  }, [all]);
+  const months = [...new Set(all.map((l) => l.createdAt.slice(0, 7)))].sort().reverse();
+  // The figures follow the source and month; the search and the stage only narrow the list.
+  const chosen = all.filter((l) => (!source || l.sourceId === source) && (!month || l.createdAt.startsWith(month)));
+  const share = (n: number) => (chosen.length ? percent(n / chosen.length) : "—");
+  const stages = [{ value: "all", label: "Barchasi", count: chosen.length }, ...LEAD_STATUSES.map((s) => ({ value: s[0], label: s as string, count: chosen.filter((l) => l.status === s).length }))];
 
-  const rows = all
-    .filter((l) => tab === "all" || l.status[0] === tab)
+  const signed = useMemo(() => new Set(db.contracts.map((c) => c.studentId)), [db.contracts]);
+  const past = (step: number) => chosen.filter((l) => (l.reached ?? 0) >= step || signed.has(l.studentId)).length;
+  const funnel = [
+    { label: "Sinov darsga yozilgan", count: past(3) },
+    { label: "Sinov darsga qatnashgan", count: past(4) },
+    { label: "Oʻqishni boshlagan", count: past(5) },
+    { label: "Shartnoma tuzgan", count: chosen.filter((l) => signed.has(l.studentId)).length },
+  ];
+
+  const rows = chosen
+    .filter((l) => stage === "all" || l.status[0] === stage)
     .filter((l) => {
       if (!q) return true;
       const hay = `${studentName(L, l.studentId)} ${l.fatherName} ${l.motherName} ${l.fatherPhone} ${l.address}`.toLowerCase();
@@ -57,64 +68,95 @@ export default function LeadsPage() {
         }
       />
 
-      <Tabs
-        className="mb-4"
-        value={tab}
-        onChange={setTab}
-        items={[
-          { value: "all", label: "Hammasi", count: counts.all },
-          ...LEAD_STATUSES.map((s) => ({ value: s[0], label: s.slice(3), count: counts[s[0]] ?? 0 })),
-        ]}
-      />
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <SearchInput value={q} onChange={setQ} placeholder="Ism, telefon yoki manzil" />
+        <Select aria-label="Manba" value={source} onChange={(e) => setSource(e.target.value)} className="sm:w-52">
+          <option value="">Barcha manbalar</option>
+          {db.leadSources.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </Select>
+        <Select aria-label="Murojaat oyi" value={month} onChange={(e) => setMonth(e.target.value)} className="sm:w-44">
+          <option value="">Barcha oylar</option>
+          {months.map((m) => (
+            <option key={m} value={m}>
+              {monthLabel(Number(m.slice(0, 4)) * 12 + Number(m.slice(5)) - 1)}
+            </option>
+          ))}
+        </Select>
+      </div>
 
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
-          <SearchInput value={q} onChange={setQ} placeholder="Ism, telefon yoki manzil" />
-          <p className="text-sm text-muted">{rows.length} ta lid</p>
-        </div>
-        {rows.length === 0 ? (
-          <Empty title="Lid topilmadi" hint="Qidiruv yoki filtrni oʻzgartirib koʻring" />
-        ) : (
-          <Table>
-            <thead>
-              <tr>
-                <Th>Murojaatchi</Th>
-                <Th>Status</Th>
-                <Th>Filial</Th>
-                <Th>Yosh</Th>
-                <Th>Ota-ona</Th>
-                <Th>Manba</Th>
-                <Th>Sinov darsi</Th>
-                <Th>Qoʻshilgan</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.slice(0, 200).map((l) => (
-                <tr key={l.id} className="cursor-pointer hover:bg-surface-2" onClick={() => setOpenId(l.id)}>
-                  <Td>
-                    <button type="button" className="text-left font-semibold hover:text-primary" onClick={() => setOpenId(l.id)}>
-                      {studentName(L, l.studentId)}
-                    </button>
-                    <p className="text-xs text-muted">{l.address}</p>
-                  </Td>
-                  <Td>
-                    <Badge tone={leadTone(l.status)}>{l.status.slice(3)}</Badge>
-                  </Td>
-                  <Td>{L.branch.get(l.branchId)?.name}</Td>
-                  <Td>{l.ageGroup} yosh</Td>
-                  <Td>
-                    <p>{l.fatherName}</p>
-                    <p className="text-xs text-muted">{phone(l.fatherPhone)}</p>
-                  </Td>
-                  <Td>{L.source.get(l.sourceId)?.name}</Td>
-                  <Td>{date(l.demoDate)}</Td>
-                  <Td className="text-muted">{date(l.createdAt)}</Td>
+      <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {funnel.map((f) => (
+          <Stat key={f.label} label={f.label} value={share(f.count)} hint={`${chosen.length} tadan ${f.count} ta`} />
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[290px_minmax(0,1fr)]">
+        <Card className="flex gap-1 overflow-x-auto p-2 scroll-thin xl:flex-col" role="group" aria-label="Bosqichlar">
+          {stages.map((s) => (
+            <button
+              key={s.value}
+              type="button"
+              aria-pressed={stage === s.value}
+              onClick={() => setStage(s.value)}
+              className={cn("flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-left text-[13px] font-semibold transition-colors", stage === s.value ? "bg-primary-soft text-primary-ink" : "hover:bg-surface-2")}
+            >
+              <span className="flex-1">{s.label}</span>
+              <span className="num">{s.count}</span>
+              <span className="num w-9 text-right text-xs font-normal text-muted">{share(s.count)}</span>
+            </button>
+          ))}
+        </Card>
+
+        <Card className="min-w-0">
+          <p className="border-b border-border px-4 py-3 text-sm text-muted">{rows.length > 200 ? `${rows.length} ta lid, oxirgi 200 tasi koʻrsatilgan` : `${rows.length} ta lid`}</p>
+          {rows.length === 0 ? (
+            <Empty title="Lid topilmadi" hint="Qidiruv yoki filtrni oʻzgartirib koʻring" />
+          ) : (
+            <Table>
+              <thead>
+                <tr>
+                  <Th>Murojaatchi</Th>
+                  <Th>Status</Th>
+                  <Th>Filial</Th>
+                  <Th>Yosh</Th>
+                  <Th>Ota-ona</Th>
+                  <Th>Manba</Th>
+                  <Th>Sinov darsi</Th>
+                  <Th>Qoʻshilgan</Th>
                 </tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
-      </Card>
+              </thead>
+              <tbody>
+                {rows.slice(0, 200).map((l) => (
+                  <tr key={l.id} className="cursor-pointer hover:bg-surface-2" onClick={() => setOpenId(l.id)}>
+                    <Td>
+                      <button type="button" className="text-left font-semibold hover:text-primary" onClick={() => setOpenId(l.id)}>
+                        {studentName(L, l.studentId)}
+                      </button>
+                      <p className="text-xs text-muted">{l.address}</p>
+                    </Td>
+                    <Td>
+                      <Badge tone={leadTone(l.status)}>{l.status.slice(3)}</Badge>
+                    </Td>
+                    <Td>{L.branch.get(l.branchId)?.name}</Td>
+                    <Td>{l.ageGroup} yosh</Td>
+                    <Td>
+                      <p>{l.fatherName}</p>
+                      <p className="text-xs text-muted">{phone(l.fatherPhone)}</p>
+                    </Td>
+                    <Td>{L.source.get(l.sourceId)?.name}</Td>
+                    <Td>{date(l.demoDate)}</Td>
+                    <Td className="text-muted">{date(l.createdAt)}</Td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          )}
+        </Card>
+      </div>
 
       {current && <LeadDetail lead={current} onClose={() => setOpenId(null)} />}
       <NewLead open={adding} onClose={() => setAdding(false)} />

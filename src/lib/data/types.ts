@@ -134,6 +134,8 @@ export interface Lead {
   demoDate: string | null;
   /** tugʻilganlik guvohnomasi (metrika), required for "Oʻqishni boshladi" */
   certificate: FileRef | null;
+  /** The furthest of steps 3–5 the lead has ever been at, 0 if none; kept when it is later turned down. Sent with the full list only. */
+  reached?: number;
   createdAt: string;
   createdBy: ID | null;
 }
