@@ -486,56 +486,48 @@ export async function setSalaryBonus(assignmentId: string, bonus: number, commen
 }
 
 /**
- * From the chosen month on, the person is paid at this rate: any rate of theirs starting
- * that month or later gives way to it, earlier months keep what they had. Months up to
- * a year back can be chosen, never a future one.
+ * Pays a person at this rate from one month up to another, or with no end. Months outside the period
+ * keep what they had: after its end the rate that was due there goes on. An amount brought
+ * from AppSheet for a month of the period gives way too. Months up to a year back can be chosen, never a future one.
  */
-async function payFrom(u: SessionUser, userId: string, role: string, p: { kind: string; amount: number; fromYear: number; fromMonth: number }) {
-  if (p.kind !== "KPI" && p.kind !== "Belgilangan") deny();
-  const values = { kind: p.kind, amount: money(p.amount), fromYear: whole(p.fromYear, 2020, 2100, "Yil"), fromMonth: whole(p.fromMonth, 1, 12, "Oy") };
-  const now = period(todayIso());
-  const from = values.fromYear * 12 + values.fromMonth;
-  const cur = now.year * 12 + now.month;
-  if (from > cur || from < cur - 11) deny("Oy notoʻgʻri");
-  await db.transaction(async (tx) => {
-    const gone = await tx
-      .delete(s.salaryRates)
-      .where(and(eq(s.salaryRates.userId, userId), sql`${s.salaryRates.fromYear} * 12 + ${s.salaryRates.fromMonth} >= ${from}`))
-      .returning();
-    const row = { id: newId(), role, userId, ...values, createdBy: u.id };
-    await tx.insert(s.salaryRates).values(row);
-    for (const x of gone) await tx.insert(s.auditLog).values({ tableName: "salary_rates", rowId: x.id, action: "replace", before: x, after: { by: row.id }, userId: u.id });
-    await tx.insert(s.auditLog).values({ tableName: "salary_rates", rowId: row.id, action: "insert", before: null, after: row, userId: u.id });
-  });
-}
-
-/** A person's first rate. */
-export async function setSalaryRate(p: { userId: string; kind: string; amount: number; fromYear: number; fromMonth: number }) {
+export async function setSalaryRate(p: { userId: string; kind: string; amount: number; fromYear: number; fromMonth: number; toYear?: number | null; toMonth?: number | null }) {
   return act(async (u) => {
     if (!canSetSalaryRates(u.role)) deny();
     const [who] = await db.select({ role: s.users.role, active: s.users.active }).from(s.users).where(eq(s.users.id, p.userId));
     if (!who?.active) deny("Xodim topilmadi");
-    await payFrom(u, p.userId, who.role, p);
-  });
-}
-
-const sameOwner = (r: { userId: string }) => eq(s.salaryRates.userId, r.userId);
-
-/** The person's rate in force; an older, replaced one is never edited. */
-async function liveRate(id: string) {
-  const [r] = await db.select().from(s.salaryRates).where(eq(s.salaryRates.id, id));
-  if (!r) deny("Narx topilmadi");
-  const [last] = await db.select({ id: s.salaryRates.id }).from(s.salaryRates).where(sameOwner(r)).orderBy(desc(s.salaryRates.fromYear), desc(s.salaryRates.fromMonth), desc(s.salaryRates.createdAt)).limit(1);
-  if (last?.id !== id) deny("Bu narx allaqachon yangilangan, sahifani yangilang");
-  return r;
-}
-
-/** Changes a person's rate in force, from the month the manager picks (earlier or later than its own). */
-export async function updateSalaryRate(id: string, p: { kind: string; amount: number; fromYear: number; fromMonth: number }) {
-  return act(async (u) => {
-    if (!canSetSalaryRates(u.role)) deny();
-    const old = await liveRate(id);
-    await payFrom(u, old.userId, old.role, p);
+    if (p.kind !== "KPI" && p.kind !== "Belgilangan") deny();
+    const values = { kind: p.kind, amount: money(p.amount), fromYear: whole(p.fromYear, 2020, 2100, "Yil"), fromMonth: whole(p.fromMonth, 1, 12, "Oy") };
+    const now = period(todayIso());
+    const cur = now.year * 12 + now.month;
+    const from = values.fromYear * 12 + values.fromMonth;
+    const to = p.toYear && p.toMonth ? whole(p.toYear, 2020, 2100, "Yil") * 12 + whole(p.toMonth, 1, 12, "Oy") : null;
+    if (from > cur || from < cur - 11 || (to !== null && (to < from || to > cur))) deny("Oy notoʻgʻri");
+    await db.transaction(async (tx) => {
+      const audit = (tableName: string, rowId: string, action: string, before: unknown, after: unknown) => tx.insert(s.auditLog).values({ tableName, rowId, action, before, after, userId: u.id });
+      const old = await tx.select().from(s.salaryRates).where(eq(s.salaryRates.userId, p.userId)).orderBy(s.salaryRates.fromYear, s.salaryRates.fromMonth, s.salaryRates.createdAt).for("update");
+      const at = (r: { fromYear: number; fromMonth: number }) => r.fromYear * 12 + r.fromMonth;
+      const row = { id: newId(), role: who.role, userId: p.userId, ...values, createdBy: u.id };
+      const gone = old.filter((r) => at(r) >= from && (to === null || at(r) <= to));
+      if (gone.length) await tx.delete(s.salaryRates).where(inArray(s.salaryRates.id, gone.map((r) => r.id)));
+      await tx.insert(s.salaryRates).values(row);
+      for (const x of gone) await audit("salary_rates", x.id, "replace", x, { by: row.id });
+      await audit("salary_rates", row.id, "insert", null, row);
+      if (to !== null && !old.some((r) => at(r) === to + 1)) {
+        // The month after the period goes back to the rate it had; 0 means it had none.
+        const due = old.filter((r) => at(r) <= to).at(-1);
+        const next = { id: newId(), role: who.role, userId: p.userId, kind: due?.kind ?? "Belgilangan", amount: due?.amount ?? 0, fromYear: Math.floor(to / 12), fromMonth: (to % 12) + 1, createdBy: u.id };
+        await tx.insert(s.salaryRates).values(next);
+        await audit("salary_rates", next.id, "insert", null, next);
+      }
+      const imported = await tx
+        .select()
+        .from(s.salaryAssignments)
+        .where(and(eq(s.salaryAssignments.userId, p.userId), sql`${s.salaryAssignments.fixed} is not null`, sql`${s.salaryAssignments.year} * 12 + ${s.salaryAssignments.month} between ${from} and ${to ?? cur}`));
+      for (const a of imported) {
+        await tx.update(s.salaryAssignments).set({ fixed: null, updatedBy: u.id }).where(eq(s.salaryAssignments.id, a.id));
+        await audit("salary_assignments", a.id, "replace", a, { by: row.id });
+      }
+    });
   });
 }
 
@@ -543,10 +535,11 @@ export async function updateSalaryRate(id: string, p: { kind: string; amount: nu
 export async function deleteSalaryRate(id: string) {
   return act(async (u) => {
     if (!canSetSalaryRates(u.role)) deny();
-    const r = await liveRate(id);
+    const [r] = await db.select().from(s.salaryRates).where(eq(s.salaryRates.id, id));
+    if (!r) deny("Narx topilmadi, sahifani yangilang");
     const gone = await db
       .delete(s.salaryRates)
-      .where(and(sameOwner(r), eq(s.salaryRates.fromYear, r.fromYear), eq(s.salaryRates.fromMonth, r.fromMonth)))
+      .where(and(eq(s.salaryRates.userId, r.userId), eq(s.salaryRates.fromYear, r.fromYear), eq(s.salaryRates.fromMonth, r.fromMonth)))
       .returning();
     for (const x of gone) await log("salary_rates", x.id, "delete", x, null, u);
   });

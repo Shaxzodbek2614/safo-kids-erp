@@ -108,7 +108,6 @@ export const updateSalaryPayment = (id: string, p: Parameters<typeof api.updateS
 export const deleteSalaryPayment = (id: string) => run(api.deleteSalaryPayment(id));
 export const setSalaryBonus = (id: string, bonus: number, comment: string | null) => run(api.setSalaryBonus(id, bonus, comment));
 export const setSalaryRate = (p: Parameters<typeof api.setSalaryRate>[0]) => run(api.setSalaryRate(p));
-export const updateSalaryRate = (id: string, p: Parameters<typeof api.updateSalaryRate>[1]) => run(api.updateSalaryRate(id, p));
 export const deleteSalaryRate = (id: string) => run(api.deleteSalaryRate(id));
 export const addLead = (l: Parameters<typeof api.addLead>[0]) => run(api.addLead(l));
 export const setLeadStatus = (id: string, status: string, groupId?: string | null) => run(api.setLeadStatus(id, status, groupId));

@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { Pencil } from "lucide-react";
-import { addSalaryPayment, deleteSalaryPayment, deleteSalaryRate, setSalaryBonus, setSalaryRate, updateSalaryPayment, updateSalaryRate, useDb } from "@/lib/data/store";
+import { addSalaryPayment, deleteSalaryPayment, deleteSalaryRate, setSalaryBonus, setSalaryRate, updateSalaryPayment, useDb } from "@/lib/data/store";
 import { canSetSalaryRates } from "@/lib/data/permissions";
-import { branchScope, lookups, rateFor, salaryRows, seesAllBranches, THIS_MONTH, THIS_YEAR } from "@/lib/data/calc";
-import { CASH_LABEL, type CashType, type Role, type SalaryAssignment, type SalaryPayment, type SalaryRate, type User } from "@/lib/data/types";
+import { branchScope, lookups, monthLabel, monthParts, NOW_MONTH, rateFor, RECENT_MONTHS, salaryRows, seesAllBranches } from "@/lib/data/calc";
+import { CASH_LABEL, type CashType, type DB, type Role, type SalaryAssignment, type SalaryPayment, type SalaryRate, type User } from "@/lib/data/types";
 import { MONTHS, cn, date, money } from "@/lib/format";
 import { Avatar, Badge, Button, Card, CardHeader, Empty, Field, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Tabs, Td, Textarea, Th } from "@/components/ui";
+import { ReportButton } from "@/components/excel-button";
 
 type Row = ReturnType<typeof salaryRows>[number];
 
@@ -17,15 +18,16 @@ export default function SalaryPage() {
   const { db, session } = useDb();
   const scope = branchScope(db, session);
   const [tab, setTab] = useState<"list" | "history" | "rates">("list");
-  const [month, setMonth] = useState(THIS_MONTH);
+  const [at, setAt] = useState(NOW_MONTH);
+  const { year, month } = monthParts(at);
   const [paying, setPaying] = useState<Row | null>(null);
-  const rows = salaryRows(db, THIS_YEAR, month, scope).sort((a, b) => b.balance - a.balance);
+  const rows = salaryRows(db, year, month, scope).sort((a, b) => b.balance - a.balance);
   const sum = (k: "total" | "given" | "balance") => rows.reduce((s, r) => s + r[k], 0);
   const showRates = canSetSalaryRates(session.role);
 
   return (
     <>
-      <PageHeader title="Oyliklar" subtitle="Hisoblangan va berilgan oyliklar, xodimlar balansi" />
+      <PageHeader title="Oyliklar" subtitle="Hisoblangan va berilgan oyliklar, xodimlar balansi" actions={tab === "list" && <ReportButton name="oyliklar" year={year} month={month} />} />
       <Tabs
         className="mb-4 w-fit max-w-full"
         value={tab}
@@ -53,13 +55,7 @@ export default function SalaryPage() {
               <label htmlFor="sm" className="sr-only">
                 Oy
               </label>
-              <Select id="sm" value={month} onChange={(e) => setMonth(Number(e.target.value))} className="w-44">
-                {MONTHS.slice(0, THIS_MONTH).map((m, i) => (
-                  <option key={m} value={i + 1}>
-                    {m} {THIS_YEAR}
-                  </option>
-                ))}
-              </Select>
+              <MonthSelect id="sm" value={at} onChange={setAt} />
               <p className="text-[13px] text-muted">KPI: davomatda “Keldi” belgilangan kunlar × kunlik summa</p>
             </div>
             <Table>
@@ -133,28 +129,54 @@ export default function SalaryPage() {
   );
 }
 
-const per = (r: SalaryRate) => (r.kind === "KPI" ? "/ kun" : "/ oy");
+function MonthSelect({ id, value, onChange }: { id: string; value: number; onChange: (t: number) => void }) {
+  return (
+    <Select id={id} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-44">
+      {RECENT_MONTHS.map((t) => (
+        <option key={t} value={t}>
+          {monthLabel(t)}
+        </option>
+      ))}
+    </Select>
+  );
+}
 
-/** Each person's pay, set one by one. */
+const per = (r: Pick<SalaryRate, "kind">) => (r.kind === "KPI" ? "/ kun" : "/ oy");
+const startOf = (r: SalaryRate) => r.fromYear * 12 + r.fromMonth - 1;
+
+/** What a person is paid by in a month: the amount brought from AppSheet if there is one, else their rate. */
+function payIn(db: DB, userId: string, t: number) {
+  const { year, month } = monthParts(t);
+  const imported = db.salaryAssignments.filter((a) => a.userId === userId && a.year === year && a.month === month && a.fixed !== null);
+  const rate = rateFor(db, { id: userId }, year, month);
+  if (imported.length) return { kind: "Belgilangan" as const, amount: imported.reduce((s, a) => s + a.fixed!, 0), rate: null };
+  return rate && { kind: rate.kind, amount: rate.amount, rate };
+}
+
+/** Each person's pay in the chosen month, set one by one. */
 function Rates() {
   const { db, session } = useDb();
   const scope = branchScope(db, session);
+  const [at, setAt] = useState(NOW_MONTH);
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
   const [setting, setSetting] = useState<User | null>(null);
-  const [editing, setEditing] = useState<SalaryRate | null>(null);
   const staff = db.users
     .filter((u) => u.active && PAYROLL_ROLES.includes(u.role) && (!u.branchIds.length || u.branchIds.some((b) => scope.includes(b))))
     .sort((a, b) => PAYROLL_ROLES.indexOf(a.role) - PAYROLL_ROLES.indexOf(b.role) || a.fullName.localeCompare(b.fullName));
   const roles = PAYROLL_ROLES.filter((r) => staff.some((u) => u.role === r));
   const shown = staff.filter((u) => (!role || u.role === role) && (!q || u.fullName.toLowerCase().includes(q.trim().toLowerCase())));
-  const without = staff.filter((u) => !rateFor(db, u, THIS_YEAR, THIS_MONTH)).length;
+  const without = staff.filter((u) => !payIn(db, u.id, at)).length;
 
   return (
     <div className="flex flex-col gap-6">
       <Card className="min-w-0">
-        <CardHeader title="Xodimlar oyligi" subtitle={`${without ? `${without} ta xodimga narx belgilanmagan — ular oyliklar roʻyxatida chiqmaydi.` : "Hamma xodimga narx belgilangan."}`} />
+        <CardHeader title={`Xodimlar oyligi — ${monthLabel(at)}`} subtitle={without ? `${without} ta xodimga bu oy uchun narx belgilanmagan — ular oyliklar roʻyxatida chiqmaydi.` : "Hamma xodimga narx belgilangan."} />
         <div className="flex flex-wrap items-center gap-3 border-b border-border p-4">
+          <label htmlFor="rm" className="sr-only">
+            Qaysi oy
+          </label>
+          <MonthSelect id="rm" value={at} onChange={setAt} />
           <div className="min-w-0 flex-1 sm:max-w-xs">
             <SearchInput value={q} onChange={setQ} placeholder="Xodim ismi" />
           </div>
@@ -178,23 +200,23 @@ function Rates() {
             </thead>
             <tbody>
               {shown.map((u) => {
-                const rate = rateFor(db, u, THIS_YEAR, THIS_MONTH);
+                const pay = payIn(db, u.id, at);
                 return (
                   <tr key={u.id}>
                     <Td>
                       <span className="font-semibold">{u.fullName}</span>
                       <span className="block text-xs text-muted">{u.role}</span>
                     </Td>
-                    <Td>{rate ? <Badge tone={rate.kind === "KPI" ? "primary" : "neutral"}>{rate.kind}</Badge> : "—"}</Td>
+                    <Td>{pay ? <Badge tone={pay.kind === "KPI" ? "primary" : "neutral"}>{pay.kind}</Badge> : "—"}</Td>
                     <Td right className="font-semibold">
-                      {rate ? money(rate.amount) : <span className="font-normal text-danger">belgilanmagan</span>}
-                      {rate && <span className="ml-1 text-xs font-normal text-muted">{per(rate)}</span>}
+                      {pay ? money(pay.amount) : <span className="font-normal text-danger">belgilanmagan</span>}
+                      {pay && <span className="ml-1 text-xs font-normal text-muted">{per(pay)}</span>}
                     </Td>
-                    <Td className="text-muted">{rate ? `${MONTHS[rate.fromMonth - 1]} ${rate.fromYear} dan` : "—"}</Td>
+                    <Td className="text-muted">{!pay ? "—" : pay.rate ? `${monthLabel(startOf(pay.rate))} dan` : "Shu oy (AppSheetʼdan)"}</Td>
                     <Td right>
-                      <Button variant="secondary" onClick={() => (rate ? setEditing(rate) : setSetting(u))}>
+                      <Button variant="secondary" onClick={() => setSetting(u)}>
                         <Pencil size={15} aria-hidden="true" />
-                        {rate ? "Tahrirlash" : "Belgilash"}
+                        {pay ? "Tahrirlash" : "Belgilash"}
                       </Button>
                     </Td>
                   </tr>
@@ -206,22 +228,40 @@ function Rates() {
           <Empty title="Xodim topilmadi" />
         )}
       </Card>
-      {setting && <SetPersonRate key={setting.id} user={setting} onClose={() => setSetting(null)} />}
-      {editing && <EditRate key={editing.id} rate={editing} onClose={() => setEditing(null)} />}
+      {setting && <RateForm key={`${setting.id}-${at}`} user={setting} at={at} onClose={() => setSetting(null)} />}
     </div>
   );
 }
 
-/** A first rate of a person's own, from this month on. */
-function SetPersonRate({ user, onClose }: { user: User; onClose: () => void }) {
-  const [kind, setKind] = useState<SalaryRate["kind"]>("Belgilangan");
-  const [amount, setAmount] = useState("");
-  const [from, setFrom] = useState(NOW);
+/** Sets a person's pay for a period: from a month up to another, or with no end. `at` is the month it was opened from. */
+function RateForm({ user, at, onClose }: { user: User; at: number; onClose: () => void }) {
+  const { db } = useDb();
+  const now = payIn(db, user.id, at);
+  const rate = now?.rate ?? null;
+  const [kind, setKind] = useState<SalaryRate["kind"]>(now?.kind ?? "Belgilangan");
+  const [amount, setAmount] = useState(now ? String(now.amount) : "");
+  // Opened from a past month, only that month changes unless the manager widens it.
+  const [from, setFrom] = useState(at === NOW_MONTH && rate ? Math.max(startOf(rate), RECENT_MONTHS[0]) : at);
+  const [to, setTo] = useState<number | null>(at === NOW_MONTH ? null : at);
+  const end = to ?? NOW_MONTH;
+  const span = RECENT_MONTHS.filter((t) => t >= from && t <= end);
+  // Months of the period that are paid differently now.
+  const replaced = span
+    .map((t) => ({ t, pay: payIn(db, user.id, t) }))
+    .filter((x) => x.pay && (x.pay.kind !== kind || x.pay.amount !== Number(amount)));
+  const firstDay = db.staffAttendance.reduce((m, a) => (a.date < m ? a.date : m), "9999-12");
+  const noDays = kind === "KPI" ? span.filter((t) => `${monthParts(t).year}-${String(monthParts(t).month).padStart(2, "0")}` < firstDay.slice(0, 7)) : [];
+  const same = now !== null && replaced.length === 0 && span.every((t) => payIn(db, user.id, t)) && (to !== null || (rate !== null && !db.salaryRates.some((r) => r.userId === user.id && startOf(r) > NOW_MONTH)));
+  const ok = Number(amount) > 0 && !same;
   const save = () => {
-    if (!Number(amount)) return;
-    setSalaryRate({ userId: user.id, kind, amount: Number(amount), ...monthOf(from) });
+    if (!ok) return;
+    const a = monthParts(from);
+    const b = to === null ? null : monthParts(to);
+    setSalaryRate({ userId: user.id, kind, amount: Number(amount), fromYear: a.year, fromMonth: a.month, toYear: b?.year ?? null, toMonth: b?.month ?? null });
     onClose();
   };
+  const start = rate && startOf(rate);
+  const before = start !== null && start > 0 ? rateFor(db, user, monthParts(start - 1).year, monthParts(start - 1).month) : null;
   return (
     <Modal
       open
@@ -229,16 +269,26 @@ function SetPersonRate({ user, onClose }: { user: User; onClose: () => void }) {
       title={`Oylik belgilash — ${user.fullName}`}
       footer={
         <>
+          {rate && (
+            <DeleteButton
+              onDelete={() => {
+                deleteSalaryRate(rate.id);
+                onClose();
+              }}
+            />
+          )}
           <Button variant="secondary" onClick={onClose}>
             Bekor qilish
           </Button>
-          <Button disabled={!Number(amount)} onClick={save}>
+          <Button disabled={!ok} onClick={save}>
             Saqlash
           </Button>
         </>
       }
     >
-      <p className="mb-4 text-sm text-muted">{user.role}</p>
+      <p className="mb-4 rounded-lg bg-surface-2 px-3 py-2 text-sm">
+        {user.role} · {monthLabel(at)}: {now ? <><b className="num">{money(now.amount)}</b> {per(now)}{start !== null && `, ${monthLabel(start)} dan`}</> : "belgilanmagan"}
+      </p>
       <form
         className="grid grid-cols-1 gap-4 sm:grid-cols-2"
         onSubmit={(e) => {
@@ -248,113 +298,59 @@ function SetPersonRate({ user, onClose }: { user: User; onClose: () => void }) {
       >
         <Field label="Turi" hint={kind === "KPI" ? "Kelgan har bir kun uchun" : "Har oy toʻliq"}>
           {(id) => (
-            <Select id={id} value={kind} onChange={(e) => setKind(e.target.value)}>
+            <Select id={id} value={kind} onChange={(e) => setKind(e.target.value as SalaryRate["kind"])}>
               <option value="Belgilangan">Belgilangan (oyiga)</option>
               <option value="KPI">KPI (kuniga)</option>
             </Select>
           )}
         </Field>
         <Field label="Narx (soʻm)">{(id) => <Input id={id} inputMode="numeric" autoFocus value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}</Field>
-        <FromMonth userId={user.id} value={from} onChange={setFrom} />
-      </form>
-    </Modal>
-  );
-}
-
-/** Months a rate can start from: this one and the eleven before it. Counted as year * 12 + month - 1. */
-const NOW = THIS_YEAR * 12 + THIS_MONTH - 1;
-const RATE_MONTHS = Array.from({ length: 12 }, (_, i) => NOW - i);
-const monthLabel = (t: number) => `${MONTHS[t % 12]} ${Math.floor(t / 12)}`;
-const monthOf = (t: number) => ({ fromYear: Math.floor(t / 12), fromMonth: (t % 12) + 1 });
-
-/** The month a rate starts from, with what choosing it changes for this person. */
-function FromMonth({ userId, value, onChange, self }: { userId: string; value: number; onChange: (t: number) => void; self?: string }) {
-  const { db } = useDb();
-  const at = (y: number, m: number) => y * 12 + m - 1;
-  // Months brought over from AppSheet keep their own amounts.
-  const imported = [...new Set(db.salaryAssignments.filter((a) => a.userId === userId && a.fixed !== null && at(a.year, a.month) >= value).map((a) => at(a.year, a.month)))].sort((a, b) => a - b);
-  const replaced = db.salaryRates.filter((r) => r.id !== self && r.userId === userId && at(r.fromYear, r.fromMonth) >= value);
-  return (
-    <Field label="Qaysi oydan" className="sm:col-span-2" hint={`${monthLabel(value)} va undan keyingi oyliklar shu narxda hisoblanadi, oldingi oylar oʻzgarmaydi`}>
-      {(id) => (
-        <>
-          <Select id={id} value={value} onChange={(e) => onChange(Number(e.target.value))}>
-            {RATE_MONTHS.map((t) => (
-              <option key={t} value={t}>
-                {monthLabel(t)}
-              </option>
-            ))}
-          </Select>
-          {(imported.length > 0 || replaced.length > 0) && (
-            <ul className="mt-2 flex list-disc flex-col gap-1 rounded-lg bg-warning-soft px-3 py-2 pl-7 text-xs text-warning">
-              {replaced.length > 0 && <li>Shu oydan keyin kiritilgan narx{replaced.length > 1 ? "lar" : ""} ({replaced.map((r) => `${money(r.amount)} ${per(r)}, ${MONTHS[r.fromMonth - 1]} dan`).join("; ")}) oʻrniga shu narx yoziladi.</li>}
-              {imported.length > 0 && <li>{imported.map(monthLabel).join(", ")} oyligi AppSheetʼdan koʻchirilgan, u oylarga narx taʼsir qilmaydi.</li>}
-            </ul>
-          )}
-        </>
-      )}
-    </Field>
-  );
-}
-
-/** Changes or removes a person's rate, from a month the manager picks. */
-function EditRate({ rate, onClose }: { rate: SalaryRate; onClose: () => void }) {
-  const { db } = useDb();
-  const start = rate.fromYear * 12 + rate.fromMonth - 1;
-  const label = monthLabel;
-  const [kind, setKind] = useState(rate.kind);
-  const [amount, setAmount] = useState(String(rate.amount));
-  const [from, setFrom] = useState(Math.min(start, NOW));
-  const same = kind === rate.kind && Number(amount) === rate.amount && from === start;
-  const person = db.users.find((u) => u.id === rate.userId);
-  // What applies again if this rate is deleted: the person's rate for the month before.
-  const before = start % 12 ? rateFor(db, { id: rate.userId }, Math.floor(start / 12), start % 12) : rateFor(db, { id: rate.userId }, Math.floor(start / 12) - 1, 12);
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={`Narxni tahrirlash — ${person?.fullName ?? rate.role}`}
-      footer={
-        <>
-          <DeleteButton
-            onDelete={() => {
-              deleteSalaryRate(rate.id);
-              onClose();
-            }}
-          />
-          <Button variant="secondary" onClick={onClose}>
-            Bekor qilish
-          </Button>
-          <Button
-            disabled={!Number(amount) || same}
-            onClick={() => {
-              updateSalaryRate(rate.id, { kind, amount: Number(amount), ...monthOf(from) });
-              onClose();
-            }}
-          >
-            Saqlash
-          </Button>
-        </>
-      }
-    >
-      <p className="mb-4 rounded-lg bg-surface-2 px-3 py-2 text-sm">
-        Hozirgi: <b className="num">{money(rate.amount)}</b> {rate.kind === "KPI" ? "/ kun" : "/ oy"}, {label(start)} dan
-      </p>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Turi">
+        <Field label="Qaysi oydan">
           {(id) => (
-            <Select id={id} value={kind} onChange={(e) => setKind(e.target.value)}>
-              <option value="KPI">KPI (kuniga)</option>
-              <option value="Belgilangan">Belgilangan (oyiga)</option>
+            <Select
+              id={id}
+              value={from}
+              onChange={(e) => {
+                const t = Number(e.target.value);
+                setFrom(t);
+                if (to !== null && to < t) setTo(t);
+              }}
+            >
+              {RECENT_MONTHS.map((t) => (
+                <option key={t} value={t}>
+                  {monthLabel(t)}
+                </option>
+              ))}
             </Select>
           )}
         </Field>
-        <Field label="Narx (soʻm)">{(id) => <Input id={id} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />}</Field>
-        <FromMonth userId={rate.userId} self={rate.id} value={from} onChange={setFrom} />
-      </div>
-      <p className="mt-4 text-xs text-muted">
-        Oʻchirilsa, {label(start)} dan boshlab {before ? `oldingi narx amal qiladi: ${money(before.amount)} ${per(before)}` : "bu xodimga narx belgilanmagan boʻladi va u oyliklar roʻyxatida chiqmaydi"}.
-      </p>
+        <Field label="Qaysi oygacha">
+          {(id) => (
+            <Select id={id} value={to ?? ""} onChange={(e) => setTo(e.target.value ? Number(e.target.value) : null)}>
+              <option value="">Muddatsiz (keyingi oylarga ham)</option>
+              {RECENT_MONTHS.filter((t) => t >= from).map((t) => (
+                <option key={t} value={t}>
+                  {monthLabel(t)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <p className="text-xs text-muted sm:col-span-2">
+          {to === null ? `${monthLabel(from)} va undan keyingi oyliklar shu narxda hisoblanadi, oldingi oylar oʻzgarmaydi.` : `Faqat ${from === to ? monthLabel(from) : `${monthLabel(from)} — ${monthLabel(to)}`} shu narxda hisoblanadi, boshqa oylar oʻzgarmaydi.`}
+        </p>
+        {Number(amount) > 0 && (replaced.length > 0 || noDays.length > 0) && (
+          <ul className="flex list-disc flex-col gap-1 rounded-lg bg-warning-soft px-3 py-2 pl-7 text-xs text-warning sm:col-span-2">
+            {replaced.length > 0 && <li>Hozirgi oylik oʻrniga yoziladi: {replaced.map((x) => `${monthLabel(x.t)} — ${money(x.pay!.amount)} ${per(x.pay!)}`).join("; ")}. Xodimning balansi ham oʻzgaradi.</li>}
+            {noDays.length > 0 && <li>{noDays.map(monthLabel).join(", ")} uchun xodimlar davomati yoʻq, KPI 0 chiqadi. Bu oylarga “Belgilangan” tanlang.</li>}
+          </ul>
+        )}
+      </form>
+      {rate && start !== null && (
+        <p className="mt-4 text-xs text-muted">
+          Oʻchirilsa, {monthLabel(start)} dan boshlab {before ? `oldingi narx amal qiladi: ${money(before.amount)} ${per(before)}` : "bu narx bekor boʻladi va xodim oyliklar roʻyxatida chiqmaydi"}.
+        </p>
+      )}
     </Modal>
   );
 }
@@ -367,15 +363,16 @@ function History() {
   const L = lookups(db);
   const scope = branchScope(db, session);
   const top = seesAllBranches(session);
-  const [month, setMonth] = useState(THIS_MONTH);
+  const [at, setAt] = useState(NOW_MONTH);
+  const { year, month } = monthParts(at);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<HistoryLine | null>(null);
   const name = (id: string) => L.user.get(id)?.fullName ?? "—";
   const match = (userId: string) => !q || name(userId).toLowerCase().includes(q.toLowerCase());
   const lines: HistoryLine[] = [
-    ...db.salaryPayments.filter((p) => scope.includes(p.branchId) && p.year === THIS_YEAR && p.month === month && match(p.userId)).map((p) => ({ kind: "pay" as const, p })),
+    ...db.salaryPayments.filter((p) => scope.includes(p.branchId) && p.year === year && p.month === month && match(p.userId)).map((p) => ({ kind: "pay" as const, p })),
     // Bonuses given here (imported AppSheet months keep theirs as they were).
-    ...db.salaryAssignments.filter((a) => a.bonus > 0 && a.createdBy && scope.includes(a.branchId) && a.year === THIS_YEAR && a.month === month && match(a.userId)).map((a) => ({ kind: "bonus" as const, a })),
+    ...db.salaryAssignments.filter((a) => a.bonus > 0 && a.createdBy && scope.includes(a.branchId) && a.year === year && a.month === month && match(a.userId)).map((a) => ({ kind: "bonus" as const, a })),
   ].sort((x, y) => (y.kind === "pay" ? y.p.date : "9999").localeCompare(x.kind === "pay" ? x.p.date : "9999"));
   const canFix = (l: HistoryLine) => (l.kind === "bonus" ? top : top || l.p.createdBy === session.userId);
   const total = lines.reduce((s, l) => s + (l.kind === "pay" ? l.p.amount : 0), 0);
@@ -386,13 +383,7 @@ function History() {
         <label htmlFor="hm" className="sr-only">
           Qaysi oy uchun
         </label>
-        <Select id="hm" value={month} onChange={(e) => setMonth(Number(e.target.value))} className="w-44">
-          {MONTHS.slice(0, THIS_MONTH).map((m, i) => (
-            <option key={m} value={i + 1}>
-              {m} {THIS_YEAR}
-            </option>
-          ))}
-        </Select>
+        <MonthSelect id="hm" value={at} onChange={setAt} />
         <SearchInput value={q} onChange={setQ} placeholder="Xodim ismi" />
         <p className="ml-auto text-sm">
           Berilgan: <b className="num">{money(total)}</b> soʻm
