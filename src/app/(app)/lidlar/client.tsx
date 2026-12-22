@@ -9,8 +9,9 @@ import { branchScope, groupLabel, lookups, monthLabel, studentName, TODAY } from
 import { ADDRESSES, LEAD_STATUSES, type Lead, type LeadStatus } from "@/lib/data/types";
 import { cn, date, percent, phone, phoneDigits } from "@/lib/format";
 import { PersonForm } from "@/components/person-form";
-import { Badge, Button, Card, CertificatePreview, Empty, Field, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Td, Textarea, Th, type Tone } from "@/components/ui";
+import { Badge, Button, Card, CertificatePreview, Empty, Field, Input, Modal, PageHeader, SearchInput, Select, Stat, Table, Tabs, Td, Textarea, Th, type Tone } from "@/components/ui";
 import { ExcelButton } from "@/components/excel-button";
+import { LeadBoard } from "./board";
 
 const STATUS_TONE: Record<string, Tone> = { "1": "accent", "2": "info", "3": "primary", "4": "primary", "5": "success", "6": "neutral", "7": "neutral" };
 const leadTone = (s: LeadStatus) => STATUS_TONE[s[0]];
@@ -23,7 +24,9 @@ export default function LeadsPage() {
   const [stage, setStage] = useState("all");
   const [source, setSource] = useState("");
   const [month, setMonth] = useState("");
+  const [view, setView] = useState<"list" | "board">("list");
   const [openId, setOpenId] = useState<string | null>(null);
+  const [askCertificate, setAskCertificate] = useState(false);
   const [adding, setAdding] = useState(false);
 
   const all = db.leads.filter((l) => scope.includes(l.branchId));
@@ -42,14 +45,14 @@ export default function LeadsPage() {
     { label: "Shartnoma tuzgan", count: chosen.filter((l) => signed.has(l.studentId)).length },
   ];
 
-  const rows = chosen
-    .filter((l) => stage === "all" || l.status[0] === stage)
+  const found = chosen
     .filter((l) => {
       if (!q) return true;
       const hay = `${studentName(L, l.studentId)} ${l.fatherName} ${l.motherName} ${l.fatherPhone} ${l.address}`.toLowerCase();
       return hay.includes(q.toLowerCase());
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const rows = found.filter((l) => stage === "all" || l.status[0] === stage);
 
   const current = openId ? db.leads.find((l) => l.id === openId) : null;
 
@@ -86,6 +89,15 @@ export default function LeadsPage() {
             </option>
           ))}
         </Select>
+        <Tabs
+          className="sm:ml-auto"
+          value={view}
+          onChange={setView}
+          items={[
+            { value: "list", label: "Roʻyxat" },
+            { value: "board", label: "Doska" },
+          ]}
+        />
       </div>
 
       <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -94,82 +106,108 @@ export default function LeadsPage() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[290px_minmax(0,1fr)]">
-        <Card className="flex gap-1 overflow-x-auto p-2 scroll-thin xl:flex-col" role="group" aria-label="Bosqichlar">
-          {stages.map((s) => (
-            <button
-              key={s.value}
-              type="button"
-              aria-pressed={stage === s.value}
-              onClick={() => setStage(s.value)}
-              className={cn("flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-left text-[13px] font-semibold transition-colors", stage === s.value ? "bg-primary-soft text-primary-ink" : "hover:bg-surface-2")}
-            >
-              <span className="flex-1">{s.label}</span>
-              <span className="num">{s.count}</span>
-              <span className="num w-9 text-right text-xs font-normal text-muted">{share(s.count)}</span>
-            </button>
-          ))}
-        </Card>
+      {view === "board" ? (
+        <LeadBoard
+          leads={found}
+          signed={signed}
+          tone={leadTone}
+          onOpen={setOpenId}
+          onNeedsCertificate={(id) => {
+            setAskCertificate(true);
+            setOpenId(id);
+          }}
+          onMore={(x) => {
+            setStage(x);
+            setView("list");
+          }}
+        />
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[290px_minmax(0,1fr)]">
+          <Card className="flex gap-1 overflow-x-auto p-2 scroll-thin xl:flex-col" role="group" aria-label="Bosqichlar">
+            {stages.map((s) => (
+              <button
+                key={s.value}
+                type="button"
+                aria-pressed={stage === s.value}
+                onClick={() => setStage(s.value)}
+                className={cn("flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-left text-[13px] font-semibold transition-colors", stage === s.value ? "bg-primary-soft text-primary-ink" : "hover:bg-surface-2")}
+              >
+                <span className="flex-1">{s.label}</span>
+                <span className="num">{s.count}</span>
+                <span className="num w-9 text-right text-xs font-normal text-muted">{share(s.count)}</span>
+              </button>
+            ))}
+          </Card>
 
-        <Card className="min-w-0">
-          <p className="border-b border-border px-4 py-3 text-sm text-muted">{rows.length > 200 ? `${rows.length} ta lid, oxirgi 200 tasi koʻrsatilgan` : `${rows.length} ta lid`}</p>
-          {rows.length === 0 ? (
-            <Empty title="Lid topilmadi" hint="Qidiruv yoki filtrni oʻzgartirib koʻring" />
-          ) : (
-            <Table>
-              <thead>
-                <tr>
-                  <Th>Murojaatchi</Th>
-                  <Th>Status</Th>
-                  <Th>Filial</Th>
-                  <Th>Yosh</Th>
-                  <Th>Ota-ona</Th>
-                  <Th>Manba</Th>
-                  <Th>Sinov darsi</Th>
-                  <Th>Qoʻshilgan</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.slice(0, 200).map((l) => (
-                  <tr key={l.id} className="cursor-pointer hover:bg-surface-2" onClick={() => setOpenId(l.id)}>
-                    <Td>
-                      <button type="button" className="text-left font-semibold hover:text-primary" onClick={() => setOpenId(l.id)}>
-                        {studentName(L, l.studentId)}
-                      </button>
-                      <p className="text-xs text-muted">{l.address}</p>
-                    </Td>
-                    <Td>
-                      <Badge tone={leadTone(l.status)}>{l.status.slice(3)}</Badge>
-                    </Td>
-                    <Td>{L.branch.get(l.branchId)?.name}</Td>
-                    <Td>{l.ageGroup} yosh</Td>
-                    <Td>
-                      <p>{l.fatherName}</p>
-                      <p className="text-xs text-muted">{phone(l.fatherPhone)}</p>
-                    </Td>
-                    <Td>{L.source.get(l.sourceId)?.name}</Td>
-                    <Td>{date(l.demoDate)}</Td>
-                    <Td className="text-muted">{date(l.createdAt)}</Td>
+          <Card className="min-w-0">
+            <p className="border-b border-border px-4 py-3 text-sm text-muted">{rows.length > 200 ? `${rows.length} ta lid, oxirgi 200 tasi koʻrsatilgan` : `${rows.length} ta lid`}</p>
+            {rows.length === 0 ? (
+              <Empty title="Lid topilmadi" hint="Qidiruv yoki filtrni oʻzgartirib koʻring" />
+            ) : (
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>Murojaatchi</Th>
+                    <Th>Status</Th>
+                    <Th>Filial</Th>
+                    <Th>Yosh</Th>
+                    <Th>Ota-ona</Th>
+                    <Th>Manba</Th>
+                    <Th>Sinov darsi</Th>
+                    <Th>Qoʻshilgan</Th>
                   </tr>
-                ))}
-              </tbody>
-            </Table>
-          )}
-        </Card>
-      </div>
+                </thead>
+                <tbody>
+                  {rows.slice(0, 200).map((l) => (
+                    <tr key={l.id} className="cursor-pointer hover:bg-surface-2" onClick={() => setOpenId(l.id)}>
+                      <Td>
+                        <button type="button" className="text-left font-semibold hover:text-primary" onClick={() => setOpenId(l.id)}>
+                          {studentName(L, l.studentId)}
+                        </button>
+                        <p className="text-xs text-muted">{l.address}</p>
+                      </Td>
+                      <Td>
+                        <Badge tone={leadTone(l.status)}>{l.status.slice(3)}</Badge>
+                      </Td>
+                      <Td>{L.branch.get(l.branchId)?.name}</Td>
+                      <Td>{l.ageGroup} yosh</Td>
+                      <Td>
+                        <p>{l.fatherName}</p>
+                        <p className="text-xs text-muted">{phone(l.fatherPhone)}</p>
+                      </Td>
+                      <Td>{L.source.get(l.sourceId)?.name}</Td>
+                      <Td>{date(l.demoDate)}</Td>
+                      <Td className="text-muted">{date(l.createdAt)}</Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            )}
+          </Card>
+        </div>
+      )}
 
-      {current && <LeadDetail lead={current} onClose={() => setOpenId(null)} />}
+      {current && (
+        <LeadDetail
+          lead={current}
+          askCertificate={askCertificate}
+          onClose={() => {
+            setOpenId(null);
+            setAskCertificate(false);
+          }}
+        />
+      )}
       <NewLead open={adding} onClose={() => setAdding(false)} />
     </>
   );
 }
 
-function LeadDetail({ lead, onClose }: { lead: Lead; onClose: () => void }) {
+function LeadDetail({ lead, askCertificate, onClose }: { lead: Lead; askCertificate: boolean; onClose: () => void }) {
   const { db, session } = useDb();
   const L = lookups(db);
   const router = useRouter();
   const [note, setNote] = useState("");
-  const [needsCertificate, setNeedsCertificate] = useState(false);
+  const [needsCertificate, setNeedsCertificate] = useState(askCertificate);
   const [editing, setEditing] = useState(false);
   const [grant, setGrant] = useState(false);
   const student = L.student.get(lead.studentId);
